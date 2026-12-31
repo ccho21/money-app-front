@@ -39,7 +39,7 @@ function guessCard(fileName: string, header: string[], hasHeader: boolean) {
   return hasHeader ? '' : 'CIBC'; // CIBC 파일에는 제목 줄이 없다
 }
 
-const PAYMENT = /PAYMENT|PAIEMENT|TRF FROM/i;
+const PAYMENT = /PAYMENT|PAIEMENT|TRS?F FROM/i; // BMO는 "TRSF FROM"으로 적는다
 
 export function readStatement(text: string, fileName: string): Statement {
   const table = parseCsv(text);

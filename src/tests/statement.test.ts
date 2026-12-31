@@ -5,7 +5,7 @@ const BMO = `Following data is valid as of 20261230
 Item #,Card #,Transaction Date,Posting Date,Transaction Amount,Description
 1,'5191',20261220,20261221,45.10,ESSO TORONTO ON
 2,'5191',20261220,20261221,45.10,ESSO TORONTO ON
-3,'5191',20261221,20261222,-300.00,PAYMENT RECEIVED - THANK YOU
+3,'5191',20261221,20261222,-300.00,TRSF FROM/DE ACCT/CPT 0000-XXXX-000
 4,'5191',20261222,20261222,-5.00,ESSO TORONTO ON
 `;
 const PC = `"Description","Type","Card Holder Name","Date","Time","Amount"
