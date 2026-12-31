@@ -182,6 +182,12 @@ describe('what to show', () => {
     expect((await scope({ from: '2026-12-01', month: '2026-10' })).month).toBe('2026-10');
   });
 
+  it('goes back only to a page it knows', async () => {
+    expect((await scope({ back: 'monthly' })).back).toBe('monthly');
+    expect((await scope({ back: 'https://example.com' })).back).toBeUndefined();
+    expect((await scope()).back).toBeUndefined();
+  });
+
   it('looks at every month only while searching', async () => {
     expect((await scope({ all: '1' })).everyMonth).toBe(false);
     expect((await scope({ all: '1', q: '생일' })).everyMonth).toBe(true);

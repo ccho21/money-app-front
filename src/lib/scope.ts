@@ -39,6 +39,7 @@ export async function readScope(searchParams: Search, latest: string | null) {
     category: p.category === 'none' ? 'none' : uuid(p.category),
     q,
     everyMonth: !!q && p.all === '1', // 검색할 때만 모든 달을 본다
+    back: p.back === 'monthly' ? 'monthly' : undefined, // 한 달 살림에서 들어왔으면 그리로 돌아간다
   };
 }
 

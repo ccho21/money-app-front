@@ -10,7 +10,7 @@ import { readScope, type Search } from '@/lib/scope';
 import { latestMonth, listAccounts, listCategories, listTransactions } from '@/server/data';
 
 export default async function TransactionsPage({ searchParams }: { searchParams: Search }) {
-  const { month, range, period, when, card, category, q, everyMonth } = await readScope(
+  const { month, range, period, when, card, category, q, everyMonth, back } = await readScope(
     searchParams,
     await latestMonth()
   );
@@ -34,16 +34,23 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     ...(category && { category }),
     ...(q && { q }),
     ...(!everyMonth && { all: '1' }),
+    ...(back && { back }),
   });
 
   return (
     <div className='space-y-4'>
-      {/* 홈에서 카테고리를 눌러 들어온 화면. 보던 날짜와 카드 그대로 돌아간다. */}
-      {category && (
+      {/* 홈이나 한 달 살림에서 카테고리를 눌러 들어온 화면. 보던 날짜와 카드 그대로 돌아간다. */}
+      {(category || back) && (
         <Button asChild variant='ghost' className='-ml-3 mb-1'>
-          <Link href={`/?${new URLSearchParams({ ...when, ...(card && { card }) })}`}>
+          <Link
+            href={
+              back
+                ? `/monthly?month=${month}#reducible`
+                : `/?${new URLSearchParams({ ...when, ...(card && { card }) })}`
+            }
+          >
             <ChevronLeft aria-hidden />
-            홈으로
+            {back ? '한 달 살림으로' : '홈으로'}
           </Link>
         </Button>
       )}
@@ -54,7 +61,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         everyMonth={everyMonth}
         accounts={accounts}
         card={card}
-        keep={{ category, q }}
+        keep={{ category, q, back }}
       />
 
       {categoryName && (
@@ -74,6 +81,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         ))}
         {everyMonth && <input type='hidden' name='all' value='1' />}
         {card && <input type='hidden' name='card' value={card} />}
+        {back && <input type='hidden' name='back' value={back} />}
         <Input
           key={q}
           name='q'

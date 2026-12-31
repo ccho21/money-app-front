@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ScopeBar } from '@/components/ScopeBar';
 import { TransactionList } from '@/components/TransactionList';
 import { Button } from '@/components/ui/button';
@@ -140,7 +140,7 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
         />
       </section>
 
-      <section className='space-y-2'>
+      <section id='reducible' className='scroll-mt-4 space-y-2'>
         <Heading title='줄일 수 있는 지출' cents={reducibleTotal} />
         <p className='text-muted-foreground text-sm'>
           {percent(reducibleTotal, spent) !== null &&
@@ -149,9 +149,15 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
         </p>
         <ul>
           {reducible.map((c) => (
-            <li key={c.id} className='flex justify-between gap-3 border-b py-3'>
-              {c.name}
-              <span className='tabular-nums'>{formatCents(c.cents)}</span>
+            <li key={c.id} className='border-b'>
+              <Link
+                href={`/transactions?month=${month}&category=${c.id}&back=monthly`}
+                className='flex items-center gap-2 py-3'
+              >
+                {c.name}
+                <span className='ml-auto tabular-nums'>{formatCents(c.cents)}</span>
+                <ChevronRight className='text-muted-foreground size-4 shrink-0' aria-hidden />
+              </Link>
             </li>
           ))}
         </ul>
