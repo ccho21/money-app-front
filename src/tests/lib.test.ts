@@ -26,6 +26,7 @@ import {
   shiftMonth,
   weekday,
 } from '@/lib/month';
+import { findRepeats } from '@/lib/repeats';
 import { readScope } from '@/lib/scope';
 import { isAllowedEmail } from '@/server/allowlist';
 
@@ -357,5 +358,56 @@ describe('household items across months', () => {
     let rows = [row('b', 150, '2026-12-04'), row('c', 100), row('a', 400)];
     rows = [...rows, { ...row('b', 90, '2026-12-18'), month: '2026-12', everyMonth: false }];
     expect(itemsFor(rows, '2026-12').map((i) => i.cents)).toEqual([400, 150, 90, 100]);
+  });
+});
+
+describe('charges that may be made twice', () => {
+  let n = 0;
+  const charge = (date: string, more: object = {}) => ({
+    id: String(++n).padStart(3, '0'), date: `2026-${date}`, merchantKey: 'TOY BARN', cents: 4500,
+    card: 'BMO', categoryKey: 'kids' as string | null, repeat: null as string | null, ...more,
+  });
+  const asked = (...charges: ReturnType<typeof charge>[]) =>
+    findRepeats(charges).map((r) => `${r.earlier.date.slice(5)}>${r.charge.date.slice(5)} ${r.reason}`);
+
+  it('asks about the same shop and amount within three days', () => {
+    expect(asked(charge('12-01'), charge('12-04'))).toEqual(['12-01>12-04 3일 사이에 같은 카드로 두 번']);
+    expect(asked(charge('12-31'), charge('12-31'))).toEqual(['12-31>12-31 같은 날 같은 카드로 두 번']);
+    expect(asked(charge('11-30'), charge('12-01', { card: 'PC' }))).toEqual([
+      '11-30>12-01 1일 사이에 다른 카드로 두 번',
+    ]);
+    expect(asked(charge('12-01'), charge('12-05'))).toEqual([]);
+    expect(asked(charge('12-01'), charge('12-01', { cents: 4501 }))).toEqual([]);
+    expect(asked(charge('12-01'), charge('12-01', { merchantKey: 'POP SHOP' }))).toEqual([]);
+  });
+
+  it('asks once for each extra charge', () => {
+    expect(asked(charge('12-01'), charge('12-01'), charge('12-02'))).toHaveLength(2);
+  });
+
+  it('asks when a subscription comes back before its month is over', () => {
+    const sub = { categoryKey: 'subscriptions' };
+    expect(asked(charge('12-01', sub), charge('12-12', sub))).toEqual([
+      '12-01>12-12 11일 사이에 같은 카드로 두 번',
+    ]);
+    // 다달이 내면 짧은 달에는 28일 만에 나온다.
+    expect(asked(charge('02-01', sub), charge('03-01', sub), charge('03-29', sub))).toEqual([]);
+    expect(asked(charge('12-01'), charge('12-12'))).toEqual([]);
+  });
+
+  it('does not ask about something bought all the time, unless twice in a day', () => {
+    const coffee = ['01', '02', '04', '07', '08', '10'].map((d) => charge(`12-${d}`));
+    expect(asked(...coffee)).toEqual([]);
+    expect(asked(...coffee, charge('12-08', { card: 'PC' }))).toEqual([]);
+    expect(asked(...coffee, charge('12-08'))).toEqual(['12-08>12-08 같은 날 같은 카드로 두 번']);
+    // 두 번씩 두 차례는 아직 습관이 아니다.
+    expect(asked(charge('03-01'), charge('03-02'), charge('06-01'), charge('06-03'))).toHaveLength(2);
+  });
+
+  it('remembers what was called normal', () => {
+    const normal = charge('03-02', { repeat: 'normal' });
+    expect(asked(charge('03-01'), normal)).toEqual([]);
+    expect(asked(charge('03-01'), normal, charge('06-01'), charge('06-03'))).toEqual([]);
+    expect(asked(charge('03-01'), normal, charge('06-01'), charge('06-01'))).toHaveLength(1);
   });
 });

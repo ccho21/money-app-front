@@ -21,6 +21,9 @@ export const transactionType = pgEnum('transaction_type', [
   'transfer',
 ]);
 
+// 중복 결제인지 물어본 답: 정상, 중복이라 환불을 기다림, 환불까지 끝남
+export const repeatAnswer = pgEnum('repeat_answer', ['normal', 'waiting', 'refunded']);
+
 const createdAt = timestamp('created_at', { withTimezone: true })
   .notNull()
   .defaultNow();
@@ -73,6 +76,7 @@ export const transactions = pgTable(
     note: text('note'),
     excluded: boolean('excluded').notNull().default(false), // 합계에서 제외 (카드 대금 납부 등)
     reviewed: boolean('reviewed').notNull().default(false), // 사람이 직접 분류함
+    repeat: repeatAnswer('repeat'), // 중복 결제인지 답한 거래. 환불된 거래도 refunded. 없으면 null
     importKey: text('import_key').unique(), // 같은 거래를 두 번 저장하지 않기 위한 값
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',

@@ -4,6 +4,8 @@ import {
   asc,
   desc,
   eq,
+  exists,
+  gt,
   gte,
   ilike,
   inArray,
@@ -18,10 +20,12 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { itemsFor } from '@/lib/household';
 import { isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { parseCents } from '@/lib/money';
 import type { Period } from '@/lib/month';
+import { CYCLE, findRepeats } from '@/lib/repeats';
 import { getDb } from './db';
 import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
 
@@ -143,8 +147,10 @@ const txColumns = {
   excluded: transactions.excluded,
   reviewed: transactions.reviewed,
   note: transactions.note,
+  repeat: transactions.repeat,
   categoryId: transactions.categoryId,
   category: categories.name,
+  categoryKey: categories.key,
   card: accounts.name,
 };
 
@@ -213,6 +219,67 @@ export const listUnknown = (q?: string) =>
   newestFirst(and(unknown, q ? matches(q) : undefined));
 export const listDecided = ({ q, limit }: { q?: string; limit: number }) =>
   newestFirst(and(isDecided(), q ? matches(q) : undefined), limit);
+
+/** 중복 결제인지 물어볼 거래. 나눈 거래의 조각(importKey 없음)은 뺀다. */
+export async function listRepeats() {
+  const other = alias(transactions, 'other');
+  const near = getDb()
+    .select({ id: other.id })
+    .from(other)
+    .where(
+      and(
+        eq(other.merchantKey, transactions.merchantKey),
+        eq(other.amountCents, transactions.amountCents),
+        eq(other.excluded, false),
+        ne(other.id, transactions.id),
+        sql`abs(${other.date} - ${transactions.date}) <= ${CYCLE}`
+      )
+    );
+  const charges = await selectTx().where(
+    and(
+      eq(transactions.excluded, false),
+      gt(transactions.amountCents, 0),
+      isNotNull(transactions.importKey),
+      or(eq(transactions.repeat, 'normal'), exists(near))
+    )
+  );
+  return findRepeats(charges);
+}
+
+/** 중복이라 합계에서 뺀 거래와, 그 뒤에 같은 가게에서 들어온 같은 금액의 환불 */
+export async function listRefunds() {
+  const waiting = await selectTx()
+    .where(and(eq(transactions.repeat, 'waiting'), eq(transactions.excluded, true)))
+    .orderBy(asc(transactions.date), asc(transactions.id));
+  if (waiting.length === 0) return [];
+  const credits = await selectTx()
+    .where(
+      and(
+        eq(transactions.excluded, false),
+        lt(transactions.amountCents, 0),
+        inArray(transactions.merchantKey, waiting.map((t) => t.merchantKey))
+      )
+    )
+    .orderBy(asc(transactions.date), asc(transactions.id));
+  return waiting.map((t) => {
+    const at = credits.findIndex(
+      (r) => r.merchantKey === t.merchantKey && r.cents === -t.cents && r.date >= t.date
+    );
+    return { ...t, refund: at < 0 ? null : credits.splice(at, 1)[0] }; // 환불 하나는 한 번만 쓴다
+  });
+}
+
+/** 중복 결제인지 이미 답한 거래 */
+export const listAnsweredRepeats = () =>
+  newestFirst(
+    and(
+      gt(transactions.amountCents, 0),
+      or(
+        eq(transactions.repeat, 'normal'),
+        and(eq(transactions.repeat, 'refunded'), eq(transactions.excluded, true))
+      )
+    )
+  );
 
 /** 무슨 거래인지 떠올리는 데 도움이 되는 다른 거래 */
 export async function listClues(id: string) {

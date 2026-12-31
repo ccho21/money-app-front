@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { RepeatsLink } from '@/components/RepeatsLink';
 import { TransactionList } from '@/components/TransactionList';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,6 +56,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Searc
           </Link>
         ))}
       </nav>
+      <RepeatsLink />
       {view === 'queue' && (
         <ReviewQueue
           items={await listToReview()}
@@ -111,6 +113,12 @@ async function Decided({ q, show }: { q?: string; show: number }) {
   return (
     <>
       <SearchForm view='decided' label='정한 거래 검색' q={q} />
+      <Link
+        href='/review/repeats'
+        className='flex min-h-11 items-center text-sm underline underline-offset-4'
+      >
+        중복 결제로 물어본 거래 보기
+      </Link>
       <p className='text-muted-foreground text-sm'>
         눌러서 다시 고칠 수 있어요. (자동)은 직접 만든 자동 분류로 정해진 거래예요.
       </p>

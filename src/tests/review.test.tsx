@@ -19,7 +19,8 @@ const categories: Category[] = [
 ];
 const tx = (id: string, merchantKey: string, sameShop = 0, mixed = false): ToReview => ({
   id, merchantKey, mixed, sameShop, description: `${merchantKey} #${id}`, date: '2026-12-01', cents: 1000,
-  excluded: false, reviewed: false, note: null, categoryId: null, category: null, card: 'BMO',
+  excluded: false, reviewed: false, note: null, repeat: null, categoryId: null, category: null, categoryKey: null,
+  card: 'BMO',
 });
 const items = [
   tx('1', 'POP SHOP', 1), tx('2', 'TOY BARN'), tx('3', 'POP SHOP', 1), tx('4', 'AMAZON.CA', 0, true),

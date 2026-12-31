@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { Change } from '@/components/Change';
+import { RepeatsLink } from '@/components/RepeatsLink';
 import { ScopeBar } from '@/components/ScopeBar';
 import { Button } from '@/components/ui/button';
 import { comparison, missing } from '@/lib/compare';
@@ -162,6 +163,8 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
           <ChevronRight className='text-muted-foreground size-5 shrink-0' aria-hidden />
         </Link>
       )}
+
+      <RepeatsLink />
 
       <section>
         <h2 className='mb-1 font-semibold'>카테고리별 지출</h2>

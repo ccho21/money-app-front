@@ -1,7 +1,7 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { changeItem, type ItemRow } from '@/lib/household';
@@ -16,7 +16,14 @@ import { isMonth } from '@/lib/month';
 import { getCurrentUser } from './auth';
 import { itemColumns, listClues, listSameShop } from './data';
 import { getDb } from './db';
-import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
+import {
+  accounts,
+  categories,
+  merchantRules,
+  monthlyItems,
+  repeatAnswer,
+  transactions,
+} from './db/schema';
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
@@ -284,6 +291,72 @@ export async function saveNote(input: { id: string; note: string }): Promise<Res
   if (saved.length === 0) return fail('거래를 찾을 수 없어요.');
   refresh();
   return { ok: true };
+}
+
+const answerSchema = z.object({
+  id: z.uuid(),
+  answer: z.enum(repeatAnswer.enumValues).nullable(), // null이면 다시 묻는다
+  refundId: z.uuid().optional(), // 이 거래를 돌려받은 환불
+});
+export type RepeatAnswer = z.infer<typeof answerSchema>['answer'];
+
+/**
+ * 중복 결제인지 답한다. 중복이면 합계에서 뺀다.
+ * 돌려받은 환불도 함께 빼야 같은 금액이 합계에서 두 번 빠지지 않는다.
+ */
+export async function answerRepeat(
+  input: z.input<typeof answerSchema>
+): Promise<Result<{ before: RepeatAnswer }>> {
+  await requireUser();
+  const parsed = answerSchema.safeParse(input);
+  if (!parsed.success) return fail('거래를 찾을 수 없어요.');
+  const { id, answer, refundId } = parsed.data;
+
+  const result = await getDb().transaction(async (tx): Promise<Result<{ before: RepeatAnswer }>> => {
+    const [current] = await tx
+      .select()
+      .from(transactions)
+      .where(eq(transactions.id, id))
+      .for('update');
+    if (!current || current.amountCents <= 0) return fail('거래를 찾을 수 없어요.');
+    const before = current.repeat;
+    if (current.excluded && before !== 'waiting' && before !== 'refunded') {
+      return fail('이미 합계에서 뺀 거래예요.');
+    }
+    const refund = and(
+      eq(transactions.merchantKey, current.merchantKey),
+      eq(transactions.amountCents, -current.amountCents),
+      gte(transactions.date, current.date)
+    );
+    if (answer === 'refunded' && refundId) {
+      const taken = await tx
+        .update(transactions)
+        .set({ excluded: true, repeat: 'refunded' })
+        .where(and(refund, eq(transactions.id, refundId), eq(transactions.excluded, false)))
+        .returning({ id: transactions.id });
+      if (taken.length === 0) return fail('이미 처리한 환불이에요. 화면을 새로 열어주세요.');
+    }
+    if (before === 'refunded' && answer !== 'refunded') {
+      const [used] = await tx
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(and(refund, eq(transactions.repeat, 'refunded'), eq(transactions.excluded, true)))
+        .limit(1);
+      if (used) {
+        await tx
+          .update(transactions)
+          .set({ excluded: false, repeat: null })
+          .where(eq(transactions.id, used.id));
+      }
+    }
+    await tx
+      .update(transactions)
+      .set({ repeat: answer, excluded: answer === 'waiting' || answer === 'refunded' })
+      .where(eq(transactions.id, id));
+    return { ok: true, before };
+  });
+  if (result.ok) refresh();
+  return result;
 }
 
 export async function loadClues(id: string) {

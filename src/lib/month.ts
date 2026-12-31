@@ -31,10 +31,12 @@ export function monthLabel(month: string): string {
   return `${y}년 ${m}월`;
 }
 
+/** 날짜 사이의 일수를 셀 때 쓰는 번호 */
+export const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+
 /** 2주마다 돌아오는 날짜 중에서 이 달에 있는 것. date는 그중 아무 날이나 된다. */
 export function everyTwoWeeks(date: string, month: string): string[] {
-  const days = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
-  const ahead = (days(date) - days(`${month}-01`)) % 14;
+  const ahead = (dayNumber(date) - dayNumber(`${month}-01`)) % 14;
   const found: string[] = [];
   for (let day = 1 + ((ahead + 14) % 14); day <= daysIn(month); day += 14) {
     found.push(`${month}-${String(day).padStart(2, '0')}`);

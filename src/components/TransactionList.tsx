@@ -23,7 +23,11 @@ export function TransactionList({
                   {detailed ? t.date : `${Number(t.date.slice(5, 7))}/${Number(t.date.slice(8))}`}{' '}
                   · {t.card} ·{' '}
                   <span className={cn(!t.excluded && !t.category && 'text-warning')}>
-                    {t.excluded ? '합계에서 제외' : (t.category ?? '확인 필요')}
+                    {!t.excluded
+                      ? (t.category ?? '확인 필요')
+                      : t.repeat
+                        ? '중복 결제라 합계에서 제외'
+                        : '합계에서 제외'}
                   </span>
                   {detailed && !t.reviewed && (t.excluded || t.category) && ' (자동)'}
                 </span>
