@@ -31,6 +31,7 @@ export function TransactionEditor({
   tx,
   categories,
   sameShop = 0,
+  wholeShop = false,
   memo,
   onMemo,
   onSaveMemo,
@@ -41,15 +42,18 @@ export function TransactionEditor({
   tx: Tx;
   categories: Category[];
   sameShop?: number; // 한 번에 바꿀 수 있는 같은 가게의 다른 거래 수
+  wholeShop?: boolean; // 같은 가게를 한 번에 정했던 거래
   memo: string; // 지금 적혀 있는 메모. 저장된 값은 tx.note
   onMemo: (memo: string) => void;
   onSaveMemo: () => void;
-  onDecide?: (categoryId: string | null, remember: boolean) => void; // 있으면 누르는 즉시 정한다
+  // 있으면 누르는 즉시 정한다. all이면 같은 가게의 다른 거래도 함께 정한다.
+  onDecide?: (categoryId: string | null, options: { remember: boolean; all: boolean }) => void;
   onSaved?: () => void;
   secondary?: React.ReactNode;
 }) {
   const [choice, setChoice] = useState(tx.excluded ? EXCLUDED : (tx.categoryId ?? ''));
   const [remember, setRemember] = useState(true);
+  const [whole, setWhole] = useState(wholeShop);
   const [splitting, setSplitting] = useState(false);
   const [splitAmount, setSplitAmount] = useState('');
   const [splitCategory, setSplitCategory] = useState(categories[0]?.id ?? '');
@@ -61,7 +65,11 @@ export function TransactionEditor({
 
   const pick = (id: string) => {
     if (!instant) return setChoice(id);
-    onDecide(id === EXCLUDED ? null : id, remember && !tx.mixed && !isManual(id));
+    const shop = !tx.mixed && !isManual(id); // 가게 전체에 적용해도 되는 선택
+    onDecide(id === EXCLUDED ? null : id, {
+      remember: remember && shop,
+      all: whole && shop && sameShop > 0,
+    });
   };
 
   const undo = (before: Undo) =>
@@ -126,6 +134,31 @@ export function TransactionEditor({
     </label>
   );
 
+  const manualName = categories.find((c) => isManualCategory(c.key))?.name;
+  const wholeRow =
+    sameShop > 0 ? (
+      <label className='flex min-h-11 items-center gap-3 text-sm'>
+        <input
+          type='checkbox'
+          checked={whole}
+          onChange={(e) => setWhole(e.target.checked)}
+          className='accent-primary size-5 shrink-0'
+        />
+        <span>
+          지금까지 있는 같은 가게 {sameShop}건도 모두 이렇게 분류
+          {whole && manualName && (
+            <span className='text-muted-foreground block'>
+              {manualName} 카테고리는 이 거래에만 적용돼요.
+            </span>
+          )}
+        </span>
+      </label>
+    ) : (
+      <p className='text-muted-foreground flex min-h-11 items-center text-sm'>
+        같은 가게의 다른 거래는 없어요.
+      </p>
+    );
+
   return (
     <div className='space-y-5'>
       <div>
@@ -148,7 +181,13 @@ export function TransactionEditor({
         </div>
       </div>
 
-      {instant && rememberRow}
+      {/* 가게마다 줄 수가 달라도 카테고리 버튼이 움직이지 않도록 두 줄 자리를 잡아 둔다. */}
+      {instant && (
+        <div className='min-h-22'>
+          {rememberRow}
+          {!tx.mixed && wholeRow}
+        </div>
+      )}
 
       <div className='flex flex-wrap gap-2' role='group' aria-label='카테고리'>
         {[...categories, { id: EXCLUDED, name: '합계에서 제외' }].map((c) => (

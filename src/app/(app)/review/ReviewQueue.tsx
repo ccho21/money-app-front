@@ -6,17 +6,19 @@ import { toast } from 'sonner';
 import { FindOut } from '@/components/FindOut';
 import { storeMemo, TransactionEditor } from '@/components/TransactionEditor';
 import { Button } from '@/components/ui/button';
+import { isManualCategory } from '@/lib/import/merchant';
 import { saveTransaction, undoSave } from '@/server/actions';
-import type { Category, Tx } from '@/server/data';
+import type { Category, ToReview, Tx } from '@/server/data';
 
 type Saved = Awaited<ReturnType<typeof saveTransaction>>;
 
 interface Decision {
   key: number;
-  tx: Tx;
+  tx: ToReview;
   categoryId: string | null;
   remember: boolean;
-  all: boolean;
+  all: boolean; // 같은 가게의 다른 거래도 함께 정했다
+  followUp: boolean; // 이미 정한 거래의 같은 가게를 나중에 마저 바꾼 결정
   ids: string[]; // 이 결정으로 정해진 거래
   result: Promise<Saved>;
   saved?: Extract<Saved, { ok: true }>; // 없으면 저장 중
@@ -31,11 +33,11 @@ export function ReviewQueue({
   total,
   categories,
 }: {
-  items: Tx[];
+  items: ToReview[];
   total: number;
   categories: Category[];
 }) {
-  const [{ trail, at }, setPlace] = useState<{ trail: Tx[]; at: number }>({ trail: [], at: 0 });
+  const [{ trail, at }, setPlace] = useState<{ trail: ToReview[]; at: number }>({ trail: [], at: 0 });
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [aside, setAsideIds] = useState<string[]>([]); // 모르는 거래로 모아둔 것
   const [memos, setMemos] = useState<Record<string, string>>({}); // 이 화면에서 적은 메모
@@ -46,12 +48,13 @@ export function ReviewQueue({
   const left = total - items.filter((t) => decided.has(t.id) || aside.includes(t.id)).length;
   const fresh = items.find((t) => !decided.has(t.id) && !trail.some((s) => s.id === t.id));
   const current = trail[at] ?? fresh;
-  const currentDecision = current && decisions.findLast((d) => d.ids.includes(current.id));
+  const decisionOf = (id: string, among = decisions) => among.findLast((d) => d.ids.includes(id));
+  const currentDecision = current && decisionOf(current.id);
   const last = decisions.at(-1);
   const saving = decisions.filter((d) => !d.saved).length;
 
   const go = (by: number) => setPlace((p) => ({ ...p, at: p.at + by }));
-  const pass = (tx: Tx) =>
+  const pass = (tx: ToReview) =>
     setPlace((p) => ({ trail: p.trail[p.at] ? p.trail : [...p.trail, tx], at: p.at + 1 }));
   // 지나온 목록에서 빼면 아직 안 본 거래로 돌아간다.
   const forget = (id: string) =>
@@ -68,9 +71,7 @@ export function ReviewQueue({
   const noted = (id: string, note: string) =>
     setPlace((p) => ({ ...p, trail: p.trail.map((t) => (t.id === id ? { ...t, note } : t)) }));
 
-  const hasBulk = (id: string) => decisions.some((d) => d.all && d.tx.id === id);
-
-  const putAside = async (tx: Tx) => {
+  const putAside = async (tx: ToReview) => {
     const note = memoOf(tx);
     setAsideIds((prev) => [...prev, tx.id]);
     pass(tx);
@@ -83,17 +84,16 @@ export function ReviewQueue({
     if (await storeMemo(tx.id, note)) noted(tx.id, note);
   };
   // 메모를 적고 넘기면 메모가 사라지지 않게 저장한다.
-  const next = (tx: Tx) => {
+  const next = (tx: ToReview) => {
     if (hasNewMemo(tx) && !currentDecision) return void putAside(tx);
     if (hasNewMemo(tx)) void saveMemo(tx);
     pass(tx);
   };
 
   const decide = async (
-    tx: Tx,
+    tx: ToReview,
     categoryId: string | null,
-    remember: boolean,
-    all = false
+    { remember, all, followUp = false }: Pick<Decision, 'remember' | 'all'> & { followUp?: boolean }
   ) => {
     // 두 번 눌러서 다음 거래까지 정해지는 것을 막는다.
     const key = Date.now();
@@ -101,10 +101,12 @@ export function ReviewQueue({
     lastTap.current = key;
 
     // 이미 정한 거래를 다시 고르면 앞의 결정을 먼저 취소해서, 잘못 만든 자동 분류가 남지 않게 한다.
-    const before = all
-      ? undefined
-      : decisions.findLast((d) => d.tx.id === tx.id && !d.all && !hasBulk(tx.id));
-    const note = !all && hasNewMemo(tx) ? memoOf(tx) : undefined;
+    // 그 뒤에 같은 가게를 한꺼번에 바꿨으면 취소할 수 없으니 새로 저장만 한다.
+    const latest = decisionOf(tx.id);
+    const changedLater = decisions.some((d) => d.followUp && d.tx.id === tx.id);
+    const before = !followUp && !changedLater && latest?.tx.id === tx.id ? latest : undefined;
+    const rest = decisions.filter((d) => d !== before);
+    const note = !followUp && hasNewMemo(tx) ? memoOf(tx) : undefined;
     const save = async (): Promise<Saved> => {
       const earlier = await before?.result;
       if (earlier?.ok && earlier.undo) {
@@ -117,14 +119,23 @@ export function ReviewQueue({
       ok: false as const,
       message: '저장하지 못했어요. 인터넷 연결을 확인해 주세요.',
     }));
-    const ids = all
-      ? items.filter((t) => t.merchantKey === tx.merchantKey && !decided.has(t.id)).map((t) => t.id)
-      : [tx.id];
+    // 서버와 똑같이, 직접 고른 선물과 합계에서 뺀 거래는 함께 바꾸지 않는다.
+    const follows = (t: Tx) => {
+      const d = decisionOf(t.id, rest);
+      const key = categories.find((c) => c.id === d?.categoryId)?.key;
+      return !d || (d.categoryId !== null && !isManualCategory(key));
+    };
+    const others = all
+      ? [...items, ...trail].filter(
+          (t) => t.id !== tx.id && t.merchantKey === tx.merchantKey && follows(t)
+        )
+      : [];
+    const ids = [...new Set([...(followUp ? [] : [tx]), ...others].map((t) => t.id))];
     setDecisions((prev) => [
       ...prev.filter((d) => d !== before),
-      { key, tx, categoryId, remember, all, ids, result },
+      { key, tx, categoryId, remember, all, followUp, ids, result },
     ]);
-    if (!all) pass(tx);
+    if (!followUp) pass(tx);
 
     const saved = await result;
     if (saved.ok) {
@@ -134,10 +145,10 @@ export function ReviewQueue({
     }
     toast.error(`${tx.description}: ${saved.message}`);
     drop(key);
-    if (!all) forget(tx.id);
+    if (!followUp) forget(tx.id);
   };
 
-  const undo = async ({ key, tx, all, saved }: Decision) => {
+  const undo = async ({ key, tx, followUp, saved }: Decision) => {
     if (!saved?.undo) return;
     setUndoing(true);
     const result = await undoSave(saved.undo).catch(() => null);
@@ -148,7 +159,7 @@ export function ReviewQueue({
     }
     drop(key);
     // 되돌린 거래를 바로 다시 정할 수 있게 그 거래로 간다.
-    if (!all) {
+    if (!followUp) {
       setPlace((p) => {
         const i = p.trail.findIndex((t) => t.id === tx.id);
         return i < 0 ? p : { ...p, at: i };
@@ -193,7 +204,13 @@ export function ReviewQueue({
             variant='outline'
             className='flex-1'
             disabled={undoing}
-            onClick={() => decide(last.tx, last.categoryId, last.remember, true)}
+            onClick={() =>
+              decide(last.tx, last.categoryId, {
+                remember: last.remember,
+                all: true,
+                followUp: true,
+              })
+            }
           >
             같은 가게 {last.saved.others}건도 모두 바꾸기
           </Button>
@@ -259,10 +276,12 @@ export function ReviewQueue({
             : current
         }
         categories={categories}
+        sameShop={current.sameShop}
+        wholeShop={currentDecision?.tx.id === current.id && currentDecision.all}
         memo={memos[current.id] ?? current.note ?? ''}
         onMemo={(memo) => setMemos((prev) => ({ ...prev, [current.id]: memo }))}
         onSaveMemo={() => (currentDecision ? saveMemo(current) : putAside(current))}
-        onDecide={(categoryId, remember) => decide(current, categoryId, remember)}
+        onDecide={(categoryId, options) => decide(current, categoryId, options)}
         onSaved={() => {
           // 금액을 나누면 거래가 달라지므로 지나온 목록에서 뺀다. "정한 거래"에서 고칠 수 있다.
           forget(current.id);

@@ -186,7 +186,33 @@ const newestFirst = async (where: SQL | undefined, limit = 5000) => {
   return rows.map(withMixed);
 };
 
-export const listToReview = () => newestFirst(and(needsReview, isNull(transactions.note)), 500);
+/** 확인할 거래와, 한 번에 함께 정할 수 있는 같은 가게의 다른 거래 수(sameShop) */
+export async function listToReview() {
+  const [items, shops] = await Promise.all([
+    newestFirst(and(needsReview, isNull(transactions.note)), 500),
+    getDb()
+      .select({
+        merchantKey: transactions.merchantKey,
+        categoryKey: categories.key,
+        count: sql<string>`count(*)`,
+      })
+      .from(transactions)
+      .leftJoin(categories, eq(categories.id, transactions.categoryId))
+      .where(eq(transactions.excluded, false))
+      .groupBy(transactions.merchantKey, categories.key),
+  ]);
+  const counts = new Map<string, number>();
+  for (const s of shops) {
+    if (isManualCategory(s.categoryKey)) continue;
+    counts.set(s.merchantKey, (counts.get(s.merchantKey) ?? 0) + Number(s.count));
+  }
+  return items.map((t) => ({
+    ...t,
+    sameShop: t.mixed ? 0 : Math.max(0, (counts.get(t.merchantKey) ?? 0) - 1),
+  }));
+}
+export type ToReview = Awaited<ReturnType<typeof listToReview>>[number];
+
 export const listUnknown = (q?: string) =>
   newestFirst(and(unknown, q ? matches(q) : undefined));
 export const listDecided = ({ q, limit }: { q?: string; limit: number }) =>
