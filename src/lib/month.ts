@@ -18,6 +18,11 @@ export function monthLabel(month: string): string {
   return `${y}년 ${m}월`;
 }
 
+/** "2026-12-29" → "화". 시간대가 섞이지 않게 UTC로만 계산한다. */
+export function weekday(date: string): string {
+  return '일월화수목금토'[new Date(`${date}T00:00:00Z`).getUTCDay()];
+}
+
 export function currentMonth(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Toronto',

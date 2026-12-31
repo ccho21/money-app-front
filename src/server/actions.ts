@@ -1,11 +1,17 @@
 'use server';
 
-import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { guessCategoryKey, isMixedMerchant, merchantKey } from '@/lib/import/merchant';
+import {
+  guessCategoryKey,
+  isManualCategory,
+  isMixedMerchant,
+  merchantKey,
+} from '@/lib/import/merchant';
 import { importKeys } from '@/lib/import/statement';
 import { getCurrentUser } from './auth';
+import { listClues, listSameShop } from './data';
 import { getDb } from './db';
 import { accounts, categories, merchantRules, transactions } from './db/schema';
 
@@ -101,20 +107,36 @@ export async function importStatement(
 const saveSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid().nullable(), // null이면 합계에서 제외
-  remember: z.boolean(),
+  remember: z.boolean(), // 다음에 올리는 CSV부터 같은 가게를 이렇게 분류
+  all: z.boolean().default(false), // 지금까지 저장된 같은 가게 거래도 함께 바꾸기
   split: z.object({ cents: z.number().int().positive(), categoryId: z.uuid() }).optional(),
 });
 
-export async function saveTransaction(
-  input: z.input<typeof saveSchema>
-): Promise<Result<{ alsoChanged: number }>> {
+const choice = z.object({ categoryId: z.uuid().nullable(), excluded: z.boolean() });
+
+// 되돌릴 때 쓸 값. after는 저장한 값이고, 나머지는 저장하기 전의 값이다.
+const undoSchema = choice.extend({
+  id: z.uuid(),
+  reviewed: z.boolean(),
+  after: choice,
+  rule: z.object({ merchantKey: z.string().max(300), before: choice.nullable() }).optional(),
+  others: z
+    .array(z.object({ id: z.uuid(), categoryId: z.uuid().nullable(), reviewed: z.boolean() }))
+    .max(10_000),
+});
+export type Undo = z.infer<typeof undoSchema>;
+
+// alsoChanged: 함께 바꾼 같은 가게 거래 수, others: 아직 다르게 분류된 같은 가게 거래 수
+type Saved = Result<{ alsoChanged: number; others: number; undo?: Undo }>;
+
+export async function saveTransaction(input: z.input<typeof saveSchema>): Promise<Saved> {
   await requireUser();
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return fail('입력한 내용을 확인해 주세요.');
-  const { id, categoryId, remember, split } = parsed.data;
+  const { id, categoryId, remember, all, split } = parsed.data;
   const excluded = categoryId === null;
 
-  const result = await getDb().transaction(async (tx): Promise<Result<{ alsoChanged: number }>> => {
+  const result = await getDb().transaction(async (tx): Promise<Saved> => {
     const [current] = await tx
       .select()
       .from(transactions)
@@ -147,42 +169,124 @@ export async function saveTransaction(
         reviewed: true,
         createdBy: current.createdBy,
       });
-      return { ok: true, alsoChanged: 0 };
+      return { ok: true, alsoChanged: 0, others: 0 };
     }
 
-    if (!remember || isMixedMerchant(current.description)) {
-      return { ok: true, alsoChanged: 0 };
+    const undo: Undo = {
+      id,
+      categoryId: current.categoryId,
+      excluded: current.excluded,
+      reviewed: current.reviewed,
+      after: { categoryId, excluded },
+      others: [],
+    };
+    const [picked] = categoryId
+      ? await tx
+          .select({ key: categories.key })
+          .from(categories)
+          .where(eq(categories.id, categoryId))
+      : [];
+    if (isManualCategory(picked?.key) || isMixedMerchant(current.description)) {
+      return { ok: true, alsoChanged: 0, others: 0, undo };
     }
 
+    if (remember) {
+      const [before] = await tx
+        .select({ categoryId: merchantRules.categoryId, excluded: merchantRules.excluded })
+        .from(merchantRules)
+        .where(eq(merchantRules.merchantKey, current.merchantKey));
+      undo.rule = { merchantKey: current.merchantKey, before: before ?? null };
+      await tx
+        .insert(merchantRules)
+        .values({ merchantKey: current.merchantKey, categoryId, excluded })
+        .onConflictDoUpdate({
+          target: merchantRules.merchantKey,
+          set: { categoryId, excluded },
+        });
+    }
+
+    const others = (await listSameShop(current, tx)).filter(
+      (t) => excluded || t.categoryId !== categoryId
+    );
+    if (!all || others.length === 0) {
+      return { ok: true, alsoChanged: 0, others: others.length, undo };
+    }
     await tx
-      .insert(merchantRules)
-      .values({ merchantKey: current.merchantKey, categoryId, excluded })
-      .onConflictDoUpdate({
-        target: merchantRules.merchantKey,
-        set: { categoryId, excluded },
-      });
-
-    // 같은 가맹점 중 사람이 직접 고르지 않은 것만 함께 바꾼다. 카드 대금 납부는 건드리지 않는다.
-    const changed = await tx
       .update(transactions)
-      .set({ categoryId, excluded })
-      .where(
-        and(
-          eq(transactions.merchantKey, current.merchantKey),
-          eq(transactions.reviewed, false),
-          eq(transactions.excluded, false),
-          ne(transactions.id, id),
-          categoryId
-            ? or(isNull(transactions.categoryId), ne(transactions.categoryId, categoryId))
-            : sql`true`
-        )
-      )
-      .returning({ id: transactions.id });
-    return { ok: true, alsoChanged: changed.length };
+      .set({ categoryId, excluded, reviewed: true })
+      .where(inArray(transactions.id, others.map((t) => t.id)));
+    return { ok: true, alsoChanged: others.length, others: 0, undo: { ...undo, others } };
   });
 
   if (result.ok) refresh();
   return result;
+}
+
+/** 저장을 취소한다. 그 뒤에 다시 바뀐 값은 건드리지 않는다. 나눈 거래는 되돌리지 않는다. */
+export async function undoSave(input: Undo): Promise<Result> {
+  await requireUser();
+  const parsed = undoSchema.safeParse(input);
+  if (!parsed.success) return fail('되돌릴 수 없어요.');
+  const { id, categoryId, excluded, reviewed, after, rule, others } = parsed.data;
+  const unchanged = (t: typeof transactions | typeof merchantRules) =>
+    and(
+      after.categoryId ? eq(t.categoryId, after.categoryId) : isNull(t.categoryId),
+      eq(t.excluded, after.excluded)
+    );
+
+  const done = await getDb().transaction(async (tx) => {
+    const restored = await tx
+      .update(transactions)
+      .set({ categoryId, excluded, reviewed })
+      .where(and(eq(transactions.id, id), unchanged(transactions)))
+      .returning({ id: transactions.id });
+    if (restored.length === 0) return false;
+
+    if (rule) {
+      const same = and(eq(merchantRules.merchantKey, rule.merchantKey), unchanged(merchantRules));
+      if (rule.before) await tx.update(merchantRules).set(rule.before).where(same);
+      else await tx.delete(merchantRules).where(same);
+    }
+    for (const group of Map.groupBy(others, (t) => `${t.categoryId}|${t.reviewed}`).values()) {
+      const [{ categoryId, reviewed }] = group;
+      await tx
+        .update(transactions)
+        .set({ categoryId, reviewed, excluded: false })
+        .where(and(inArray(transactions.id, group.map((t) => t.id)), unchanged(transactions)));
+    }
+    return true;
+  });
+  if (!done) return fail('그 뒤에 다시 바뀐 거래라 되돌릴 수 없어요.');
+
+  refresh();
+  return { ok: true };
+}
+
+/** 모르는 거래를 메모와 함께 따로 모아둔다. 카테고리를 정하면 목록에서 빠진다. */
+export async function setAside(input: { id: string; note: string }): Promise<Result> {
+  await requireUser();
+  const parsed = z.object({ id: z.uuid(), note: z.string().trim().max(100) }).safeParse(input);
+  if (!parsed.success) return fail('메모는 100자까지 적을 수 있어요.');
+  const { id, note } = parsed.data;
+  const saved = await getDb()
+    .update(transactions)
+    .set({ note })
+    .where(
+      and(
+        eq(transactions.id, id),
+        isNull(transactions.categoryId),
+        eq(transactions.excluded, false)
+      )
+    )
+    .returning({ id: transactions.id });
+  if (saved.length === 0) return fail('이미 정한 거래예요.');
+  refresh();
+  return { ok: true };
+}
+
+export async function loadClues(id: string) {
+  await requireUser();
+  return listClues(z.uuid().parse(id));
 }
 
 const nameSchema = z.string().trim().min(1).max(20);

@@ -39,7 +39,7 @@ export function BottomNav({ toReview }: { toReview: number }) {
                 >
                   <Icon className='size-5' aria-hidden />
                   {href === '/review' && toReview > 0 && (
-                    <span className='bg-warning text-background absolute -top-1.5 left-3 min-w-4 rounded-full px-1 text-center text-[11px] leading-4 font-medium'>
+                    <span className='bg-warning text-background absolute -top-1.5 left-3 min-w-4 rounded-full px-1 text-center whitespace-nowrap text-[11px] leading-4 font-medium'>
                       {toReview > 99 ? '99+' : toReview}
                     </span>
                   )}

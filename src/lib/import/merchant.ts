@@ -17,6 +17,28 @@ export function isMixedMerchant(description: string): boolean {
   return /\b(COSTCO|AMAZON|AMZN|WALMART|WAL-MART|DOLLARAMA)\b/i.test(description);
 }
 
+/** 가게 이름만 넣은 검색 주소. 카드, 날짜, 금액은 넣지 않는다. */
+export function webSearchUrl(description: string): string {
+  const name = description
+    .replace(/^(SQ|TST|PAYPAL|PP)\s*[*-]\s*|^SP\s+/i, '')
+    .replace(/\*\S+/g, ' ') // 주문 번호
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `https://www.google.com/search?${new URLSearchParams({ q: name })}`;
+}
+
+/** 카드 내역 앞에 붙는 결제 회사 표시로 알 수 있는 것 */
+export function terminalHint(description: string): string | null {
+  if (/^SQ\s*\*/i.test(description)) return 'SQ로 시작하면 보통 Square 단말기를 쓰는 작은 가게예요.';
+  if (/^TST\s*[*-]/i.test(description)) return 'TST로 시작하면 보통 식당이나 카페예요.';
+  if (/^SP\s/i.test(description)) return 'SP로 시작하면 보통 Shopify로 만든 온라인 쇼핑몰이에요.';
+  if (/^(PAYPAL|PP)\s*\*/i.test(description)) return 'PayPal로 결제한 거래예요. PayPal 내역에서 찾아보세요.';
+  return null;
+}
+
+/** 선물은 사람이 직접 고른 거래만 들어간다. 규칙을 만들지 않고 다른 거래도 바꾸지 않는다. */
+export const isManualCategory = (key?: string | null) => key === 'gift';
+
 // 값은 categories.key. 이름을 바꿔도 key는 그대로라 계속 연결된다.
 const KEYWORDS: [string, RegExp][] = [
   ['transport', /\b(ESSO|SHELL|PETRO[- ]?CANADA|PIONEER|ULTRAMAR|HUSKY|PRESTO|UBER(?! ?\*? ?EATS)|LYFT|GREEN P|407 ETR)\b/],

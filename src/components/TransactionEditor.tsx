@@ -4,9 +4,11 @@ import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isManualCategory } from '@/lib/import/merchant';
 import { formatCents, parseCents } from '@/lib/money';
+import { weekday } from '@/lib/month';
 import { cn } from '@/lib/utils';
-import { saveTransaction } from '@/server/actions';
+import { saveTransaction, undoSave, type Undo } from '@/server/actions';
 import type { Category, Tx } from '@/server/data';
 
 const EXCLUDED = 'excluded';
@@ -15,11 +17,15 @@ const EXCLUDED = 'excluded';
 export function TransactionEditor({
   tx,
   categories,
+  sameShop = 0,
+  onDecide,
   onSaved,
   secondary,
 }: {
   tx: Tx;
   categories: Category[];
+  sameShop?: number; // 한 번에 바꿀 수 있는 같은 가게의 다른 거래 수
+  onDecide?: (categoryId: string | null, remember: boolean) => void; // 있으면 누르는 즉시 정한다
   onSaved?: () => void;
   secondary?: React.ReactNode;
 }) {
@@ -29,8 +35,23 @@ export function TransactionEditor({
   const [splitAmount, setSplitAmount] = useState('');
   const [splitCategory, setSplitCategory] = useState(categories[0]?.id ?? '');
   const [pending, start] = useTransition();
+  const isManual = (id: string) => isManualCategory(categories.find((c) => c.id === id)?.key);
+  const manual = isManual(choice);
+  const instant = onDecide && !splitting;
 
-  const save = () => {
+  const pick = (id: string) => {
+    if (!instant) return setChoice(id);
+    onDecide(id === EXCLUDED ? null : id, remember && !tx.mixed && !isManual(id));
+  };
+
+  const undo = (before: Undo) =>
+    start(async () => {
+      const result = await undoSave(before).catch(() => null);
+      if (result?.ok) toast.success('되돌렸어요.');
+      else toast.error('되돌리지 못했어요. 다시 시도해 주세요.');
+    });
+
+  const save = (all = false) => {
     if (!choice) {
       toast.error('카테고리를 먼저 골라주세요.');
       return;
@@ -45,20 +66,22 @@ export function TransactionEditor({
         const result = await saveTransaction({
           id: tx.id,
           categoryId: choice === EXCLUDED ? null : choice,
-          remember: remember && !splitting && !tx.mixed,
+          remember: remember && !splitting && !tx.mixed && !manual,
+          all,
           split: cents ? { cents, categoryId: splitCategory } : undefined,
         });
         if (!result.ok) {
           toast.error(result.message);
           return;
         }
-        toast.success(
-          cents
-            ? '두 항목으로 나눴어요.'
-            : result.alsoChanged
-              ? `저장했어요. 같은 가맹점 ${result.alsoChanged}건도 바꿨어요.`
-              : '저장했어요.'
-        );
+        const before = result.undo;
+        if (cents) toast.success('두 항목으로 나눴어요.');
+        else if (result.alsoChanged && before) {
+          toast.success(`저장했어요. 같은 가게 ${result.alsoChanged}건도 바꿨어요.`, {
+            duration: 10_000,
+            action: { label: '되돌리기', onClick: () => undo(before) },
+          });
+        } else toast.success('저장했어요.');
         onSaved?.();
       } catch {
         toast.error('저장하지 못했어요. 인터넷 연결을 확인해 주세요.');
@@ -66,16 +89,36 @@ export function TransactionEditor({
     });
   };
 
+  const rememberRow = tx.mixed ? (
+    <p className='text-muted-foreground flex min-h-11 items-center text-sm'>
+      여러 종류를 파는 곳이라 매번 물어봐요.
+    </p>
+  ) : (
+    <label className='flex min-h-11 items-center gap-3 text-sm'>
+      <input
+        type='checkbox'
+        checked={remember}
+        onChange={(e) => setRemember(e.target.checked)}
+        className='accent-primary size-5 shrink-0'
+      />
+      이 가게는 다음부터 자동으로 이렇게 분류
+    </label>
+  );
+
   return (
     <div className='space-y-5'>
       <div>
-        <p className='text-2xl font-semibold'>{tx.description}</p>
+        {/* 거래가 바뀌어도 카테고리 버튼이 움직이지 않도록 이름은 두 줄 자리를 잡아 둔다. */}
+        <p className={cn('text-2xl font-semibold', onDecide && 'flex min-h-16 items-end')}>
+          {tx.description}
+        </p>
         <p className='text-2xl tabular-nums'>{formatCents(tx.cents)}</p>
         <p className='text-muted-foreground mt-1 text-sm'>
-          {tx.date} · {tx.card}
-          {tx.mixed && ' · 여러 종류를 파는 곳이라 매번 물어봐요'}
+          {tx.date} ({weekday(tx.date)}) · {tx.card}
         </p>
       </div>
+
+      {instant && rememberRow}
 
       <div className='flex flex-wrap gap-2' role='group' aria-label='카테고리'>
         {[...categories, { id: EXCLUDED, name: '합계에서 제외' }].map((c) => (
@@ -83,7 +126,7 @@ export function TransactionEditor({
             key={c.id}
             type='button'
             aria-pressed={choice === c.id}
-            onClick={() => setChoice(c.id)}
+            onClick={() => pick(c.id)}
             className={cn(
               'h-11 rounded-full border px-4 text-sm',
               choice === c.id && 'bg-primary text-primary-foreground border-primary'
@@ -120,24 +163,25 @@ export function TransactionEditor({
             </select>
           </div>
         </div>
+      ) : instant ? null : manual ? (
+        <p className='text-muted-foreground text-sm'>
+          이 거래에만 적용돼요. 자동 분류는 하지 않아요.
+        </p>
       ) : (
-        !tx.mixed && (
-          <label className='flex min-h-11 items-center gap-3 text-sm'>
-            <input
-              type='checkbox'
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-              className='accent-primary size-5 shrink-0'
-            />
-            {tx.merchantKey}, 다음부터 자동으로 이렇게 분류
-          </label>
-        )
+        rememberRow
       )}
 
       <div className='flex flex-wrap gap-2'>
-        <Button onClick={save} disabled={pending}>
-          {pending ? '저장 중' : '저장'}
-        </Button>
+        {!instant && (
+          <Button onClick={() => save()} disabled={pending}>
+            {pending ? '저장 중' : '저장'}
+          </Button>
+        )}
+        {!onDecide && !splitting && choice && !manual && sameShop > 0 && (
+          <Button variant='secondary' onClick={() => save(true)} disabled={pending}>
+            같은 가게 {sameShop}건도 모두 바꾸기
+          </Button>
+        )}
         {tx.cents > 0 && (
           <Button variant='outline' onClick={() => setSplitting(!splitting)}>
             {splitting ? '나누기 취소' : '금액 나누기'}

@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { isUuid } from '@/lib/scope';
-import { getTransaction, listCategories } from '@/server/data';
+import { getTransaction, listCategories, listSameShop } from '@/server/data';
 import { EditTransaction } from './EditTransaction';
 
 export default async function TransactionPage({
@@ -11,5 +11,6 @@ export default async function TransactionPage({
   const { id } = await params;
   const tx = isUuid(id) ? await getTransaction(id) : null;
   if (!tx) notFound();
-  return <EditTransaction tx={tx} categories={await listCategories()} />;
+  const [categories, sameShop] = await Promise.all([listCategories(), listSameShop(tx)]);
+  return <EditTransaction tx={tx} categories={categories} sameShop={sameShop.length} />;
 }

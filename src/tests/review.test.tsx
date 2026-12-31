@@ -1,0 +1,135 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ReviewQueue } from '@/app/(app)/review/ReviewQueue';
+import { loadClues, saveTransaction, setAside, undoSave } from '@/server/actions';
+import type { Category, Tx } from '@/server/data';
+
+jest.mock('@/server/actions', () => ({
+  loadClues: jest.fn(),
+  saveTransaction: jest.fn(),
+  setAside: jest.fn(),
+  undoSave: jest.fn(),
+}));
+const save = jest.mocked(saveTransaction);
+const undo = jest.mocked(undoSave);
+
+const categories: Category[] = [
+  { id: 'shop', key: 'shopping', name: '쇼핑', icon: 'tag' },
+  { id: 'gift', key: 'gift', name: '선물', icon: 'gift' },
+];
+const tx = (id: string, merchantKey: string, mixed = false): Tx => ({
+  id, merchantKey, mixed, description: `${merchantKey} #${id}`, date: '2026-12-01', cents: 1000,
+  excluded: false, reviewed: false, note: null, categoryId: null, category: null, card: 'BMO',
+});
+const items = [tx('1', 'POP SHOP'), tx('2', 'TOY BARN'), tx('3', 'POP SHOP'), tx('4', 'AMAZON.CA', true)];
+
+let now = 0;
+const tap = async (name: string | RegExp) => {
+  now += 1000;
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+};
+const shows = (text: string) => waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+
+beforeEach(() => {
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  save.mockReset().mockImplementation(async ({ id, categoryId }) => ({
+    ok: true,
+    alsoChanged: 0,
+    others: id === '1' && categoryId === 'shop' ? 1 : 0,
+    undo: {
+      id, categoryId: null, excluded: false, reviewed: false, others: [],
+      after: { categoryId, excluded: categoryId === null },
+    },
+  }));
+  undo.mockReset().mockResolvedValue({ ok: true });
+  jest.mocked(setAside).mockReset().mockResolvedValue({ ok: true });
+  jest.mocked(loadClues).mockReset().mockResolvedValue({ sameDay: [items[1]], sameShop: [] });
+  render(<ReviewQueue items={items} total={4} categories={categories} />);
+});
+
+it('saves on tap and shows the next one without waiting', async () => {
+  save.mockReturnValue(new Promise(() => {})); // 저장이 끝나지 않아도
+  await tap('쇼핑');
+  expect(save).toHaveBeenCalledWith({ id: '1', categoryId: 'shop', remember: true, all: false });
+  await shows('TOY BARN #2');
+  await shows('3건 남았어요');
+});
+
+it('ignores a double tap', async () => {
+  await tap('쇼핑');
+  now += 100;
+  fireEvent.click(screen.getByRole('button', { name: '쇼핑' }));
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('never remembers gifts or shops that sell everything', async () => {
+  await tap('선물');
+  await tap('쇼핑');
+  await tap('쇼핑');
+  await tap('쇼핑');
+  expect(save.mock.calls.map(([c]) => [c.id, c.remember])).toEqual([
+    ['1', false], ['2', true], ['3', true], ['4', false],
+  ]);
+  await shows('모두 정리됐어요.');
+});
+
+it('moves back and forth without saving anything', async () => {
+  await tap('건너뛰기');
+  await shows('TOY BARN #2');
+  await tap('이전');
+  await shows('POP SHOP #1');
+  await tap('다음');
+  await shows('TOY BARN #2');
+  expect(save).not.toHaveBeenCalled();
+  await shows('4건 남았어요');
+});
+
+it('changes an earlier decision, cancelling the old one first', async () => {
+  await tap('쇼핑');
+  await tap('이전');
+  await shows('정한 거래: 쇼핑');
+  expect(screen.getByRole('button', { name: '쇼핑' }).getAttribute('aria-pressed')).toBe('true');
+  await tap('선물');
+  await shows('TOY BARN #2');
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenLastCalledWith({ id: '1', categoryId: 'gift', remember: false, all: false });
+  await shows('3건 남았어요');
+});
+
+it('brings skipped ones back at the end', async () => {
+  await tap('건너뛰기');
+  for (let i = 0; i < 3; i++) await tap('쇼핑');
+  await shows('건너뛴 거래가 1건 있어요');
+  await tap('건너뛴 거래 보기');
+  await shows('POP SHOP #1');
+});
+
+it('changes the whole shop only when asked, and undoes it in order', async () => {
+  await tap('쇼핑');
+  await tap('같은 가게 1건도 모두 바꾸기');
+  expect(save).toHaveBeenLastCalledWith({ id: '1', categoryId: 'shop', remember: true, all: true });
+  await shows('2건 남았어요');
+  await tap('되돌리기');
+  await shows('3건 남았어요');
+  await tap('되돌리기');
+  await shows('POP SHOP #1');
+  expect(undo).toHaveBeenCalledTimes(2);
+});
+
+it('brings the charge back when saving fails', async () => {
+  save.mockResolvedValue({ ok: false, message: 'x' });
+  await tap('쇼핑');
+  await shows('POP SHOP #1');
+  await shows('4건 남았어요');
+});
+
+it('shows clues and sets an unknown charge aside with a memo', async () => {
+  await tap('모르는 거래예요');
+  await shows('TOY BARN #2');
+  const link = screen.getByRole('link', { name: '웹에서 가게 이름 찾기' });
+  expect(link.getAttribute('href')).toBe('https://www.google.com/search?q=POP+SHOP+%231');
+  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '물어보기' } });
+  await tap('모르는 거래에 모아두기');
+  expect(setAside).toHaveBeenCalledWith({ id: '1', note: '물어보기' });
+  await shows('3건 남았어요');
+  expect(save).not.toHaveBeenCalled();
+});

@@ -1,9 +1,11 @@
 import Link from 'next/link';
+import { ChevronLeft } from 'lucide-react';
 import { ScopeBar } from '@/components/ScopeBar';
+import { TransactionList } from '@/components/TransactionList';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatCents } from '@/lib/money';
 import { readScope, type Search } from '@/lib/scope';
-import { cn } from '@/lib/utils';
 import { latestMonth, listAccounts, listCategories, listTransactions } from '@/server/data';
 
 export default async function TransactionsPage({ searchParams }: { searchParams: Search }) {
@@ -17,6 +19,15 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
 
   return (
     <div className='space-y-4'>
+      {/* 홈에서 카테고리를 눌러 들어온 화면. 보던 달과 카드 그대로 돌아간다. */}
+      {category && (
+        <Button asChild variant='ghost' className='-ml-3 mb-1'>
+          <Link href={`/?${new URLSearchParams({ month, ...(card && { card }) })}`}>
+            <ChevronLeft aria-hidden />
+            홈으로
+          </Link>
+        </Button>
+      )}
       <ScopeBar
         path='/transactions'
         month={month}
@@ -25,7 +36,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         keep={{ category, q }}
       />
 
-      <form className='flex gap-2'>
+      <form className='flex flex-wrap gap-2'>
         <input type='hidden' name='month' value={month} />
         {card && <input type='hidden' name='card' value={card} />}
         <Input
@@ -33,15 +44,16 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           name='q'
           type='search'
           defaultValue={q}
-          placeholder='이 달에서 가맹점 검색'
-          aria-label='가맹점 검색'
+          placeholder='이 달에서 가게 이름이나 금액'
+          aria-label='거래 검색'
+          className='basis-full'
         />
         <select
           key={category}
           name='category'
           defaultValue={category ?? ''}
           aria-label='카테고리'
-          className='border-input bg-background h-11 w-32 shrink-0 rounded-md border px-2 text-sm'
+          className='border-input bg-background h-11 min-w-0 flex-1 rounded-md border px-2 text-sm'
         >
           <option value=''>모든 카테고리</option>
           <option value='none'>확인 필요</option>
@@ -58,34 +70,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         {items.length}건 · 합계 {formatCents(total)}
       </p>
 
-      <ul>
-        {items.map((t) => (
-          <li key={t.id} className='border-b'>
-            <Link href={`/transactions/${t.id}`} className='flex justify-between gap-3 py-3'>
-              <span className='min-w-0'>
-                <span className='block'>{t.description}</span>
-                <span className='text-muted-foreground block text-sm'>
-                  {Number(t.date.slice(5, 7))}/{Number(t.date.slice(8))} · {t.card} ·{' '}
-                  <span className={cn(!t.excluded && !t.category && 'text-warning')}>
-                    {t.excluded ? '합계에서 제외' : (t.category ?? '확인 필요')}
-                  </span>
-                </span>
-              </span>
-              <span
-                className={cn(
-                  'shrink-0 tabular-nums',
-                  t.excluded && 'text-muted-foreground'
-                )}
-              >
-                {formatCents(t.cents)}
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {items.length === 0 && (
-        <p className='text-muted-foreground py-8 text-center text-sm'>맞는 거래가 없어요.</p>
-      )}
+      <TransactionList items={items} />
     </div>
   );
 }

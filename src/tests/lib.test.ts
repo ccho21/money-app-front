@@ -1,6 +1,13 @@
-import { guessCategoryKey, isMixedMerchant, merchantKey } from '@/lib/import/merchant';
+import {
+  guessCategoryKey,
+  isManualCategory,
+  isMixedMerchant,
+  merchantKey,
+  terminalHint,
+  webSearchUrl,
+} from '@/lib/import/merchant';
 import { formatCents, parseCents } from '@/lib/money';
-import { currentMonth, isMonth, monthRange, shiftMonth } from '@/lib/month';
+import { currentMonth, isMonth, monthRange, shiftMonth, weekday } from '@/lib/month';
 import { isAllowedEmail } from '@/server/allowlist';
 
 describe('merchants', () => {
@@ -18,6 +25,25 @@ describe('merchants', () => {
     expect(guessCategoryKey('HANA KITCHEN')).toBeNull();
     expect(guessCategoryKey('COSTCO WHOLESALE')).toBeNull();
     expect(isMixedMerchant('AMZN MKTP CA*Z81')).toBe(true);
+  });
+
+  it('searches the web by shop name only', () => {
+    const q = (d: string) => new URL(webSearchUrl(d)).searchParams.get('q');
+    expect(q('TST-Terrace Price Toronto ON')).toBe('Terrace Price Toronto ON');
+    expect(q('SQ *LITTLE CAFE   York ON')).toBe('LITTLE CAFE York ON');
+    expect(q('SP TOYSHOP.COM PALO ALTO CA')).toBe('TOYSHOP.COM PALO ALTO CA');
+    expect(q('Amazon.ca*AB12CD34 TORONTO ON')).toBe('Amazon.ca TORONTO ON');
+    expect(q('100 Sample Mall Toronto ON')).toBe('100 Sample Mall Toronto ON');
+    expect(terminalHint('TST-Terrace Price')).toContain('식당');
+    expect(terminalHint('SPORT CHEK')).toBeNull();
+  });
+
+  it('never sorts gifts automatically', () => {
+    expect(isManualCategory('gift')).toBe(true);
+    expect(isManualCategory('shopping')).toBe(false);
+    expect(isManualCategory(null)).toBe(false);
+    expect(guessCategoryKey('GIFTCARD FOR HANA KITCHEN')).toBeNull();
+    expect(guessCategoryKey('THE GIFT SHOP')).toBeNull();
   });
 });
 
@@ -38,6 +64,11 @@ describe('months', () => {
     expect(shiftMonth('2027-01', -1)).toBe('2026-12');
     expect(monthRange('2026-12')).toEqual({ from: '2026-12-01', before: '2027-01-01' });
     expect(isMonth('2026-13')).toBe(false);
+  });
+
+  it('names the weekday without shifting the date', () => {
+    expect(weekday('2026-12-29')).toBe('화');
+    expect(weekday('2027-01-01')).toBe('금');
   });
 
   it('uses Toronto time', () => {
