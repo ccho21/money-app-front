@@ -87,16 +87,21 @@ export const transactions = pgTable(
   ]
 ).enableRLS();
 
-/** 한 달 살림: 월급과 카드 밖 지출. 카드 거래와 섞이지 않게 따로 두고, 달마다 적는다. */
+/**
+ * 한 달 살림: 월급과 카드 밖 지출. 카드 거래와 섞이지 않게 따로 둔다.
+ * 어느 달에 무엇이 나오는지는 lib/household.ts의 itemsFor가 정한다.
+ */
 export const monthlyItems = pgTable(
   'monthly_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    seriesId: uuid('series_id').notNull().defaultRandom(), // 같은 항목의 줄은 같은 값
     month: text('month').notNull(), // YYYY-MM
+    everyMonth: boolean('every_month').notNull().default(false), // month부터 계속. 아니면 month에만
     type: categoryType('type').notNull(), // income = 번 돈, expense = 카드 밖 지출
     name: text('name').notNull(),
-    amountCents: integer('amount_cents').notNull(), // 번 돈도 지출도 양수
-    payday: date('payday', { mode: 'string' }), // 2주마다 받는 월급이면 받은 날, 아니면 없음
+    amountCents: integer('amount_cents').notNull(), // 번 돈도 지출도 양수. 0이면 그때는 없는 항목
+    payday: date('payday', { mode: 'string' }), // 2주마다 받는 월급이면 월급날 하루, 아니면 없음
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',
     }),

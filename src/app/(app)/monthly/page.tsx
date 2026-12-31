@@ -3,19 +3,20 @@ import { ChevronLeft } from 'lucide-react';
 import { ScopeBar } from '@/components/ScopeBar';
 import { TransactionList } from '@/components/TransactionList';
 import { Button } from '@/components/ui/button';
+import { missing } from '@/lib/compare';
 import { household, paidThreeTimes, percent } from '@/lib/household';
 import { formatCents } from '@/lib/money';
-import { monthLabel, monthRange, shortDate } from '@/lib/month';
+import { monthRange, periodLabel } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
 import { cn } from '@/lib/utils';
 import {
   latestMonth,
+  listAccounts,
   listCategories,
   listItems,
-  listItemsToCopy,
   listTransactions,
 } from '@/server/data';
-import { CopyItems, Items, ReduciblePicker } from './Items';
+import { Items, ReduciblePicker } from './Items';
 
 // 카드로도 내는 고정비. 같은 것을 두 번 적지 않도록 보여준다.
 const FIXED = ['bills', 'subscriptions'];
@@ -23,10 +24,10 @@ const FIXED = ['bills', 'subscriptions'];
 /** 한 달 살림: 번 돈, 카드로 쓴 돈, 카드 밖 지출을 모아 남은 돈을 본다. */
 export default async function MonthlyPage({ searchParams }: { searchParams: Search }) {
   const { month } = await readScope(searchParams, await latestMonth());
-  const [categories, items, copy, transactions] = await Promise.all([
+  const [accounts, categories, items, transactions] = await Promise.all([
+    listAccounts(),
     listCategories(),
     listItems(month),
-    listItemsToCopy(month),
     listTransactions({ period: monthRange(month) }),
   ]);
 
@@ -41,6 +42,7 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
     .map((c) => ({ ...c, cents: sum(charges.filter((t) => t.categoryId === c.id)) }))
     .sort((a, b) => b.cents - a.cents);
   const reducibleTotal = sum(reducible);
+  const { partial } = missing(monthRange(month), accounts);
   const lastDay = charges.map((t) => t.date).sort().at(-1);
   const share = income > 0 && left >= 0 ? percent(left, income) : null;
 
@@ -90,21 +92,22 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
               ? `카드 거래는 ${Number(lastDay.slice(5, 7))}월 ${Number(lastDay.slice(8))}일까지 들어 있어요.`
               : '이 달 카드 거래가 아직 없어요. CSV를 올려야 맞는 금액이 나와요.'}
           </p>
+          {partial.length > 0 && (
+            <p className='mt-1 text-sm'>
+              카드 거래가 다 들어 있지 않은 달이라 실제보다 많이 남아 보일 수 있어요. (
+              {partial
+                .map((c) => `${c.name}: ${periodLabel({ from: c.first, to: c.first })}부터`)
+                .join(', ')}
+              )
+            </p>
+          )}
         </section>
-
-        {copy.from && copy.items.length > 0 && (
-          <CopyItems
-            month={month}
-            from={monthLabel(copy.from)}
-            names={copy.items.map((i) => (i.payday ? `${i.name} ${shortDate(i.payday)}` : i.name))}
-          />
-        )}
       </div>
 
       <section className='space-y-2'>
         <Heading title='번 돈' cents={income} />
         <p className='text-muted-foreground text-sm'>
-          세금을 떼고 실제로 들어온 금액을 적어주세요.
+          세금을 떼고 실제로 들어온 금액을 적어주세요. 한 번 적으면 모든 달에 나와요.
         </p>
         <Items
           key={month}

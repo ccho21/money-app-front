@@ -1,8 +1,10 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { changeItem, type ItemRow } from '@/lib/household';
 import {
   guessCategoryKey,
   isManualCategory,
@@ -10,9 +12,9 @@ import {
   merchantKey,
 } from '@/lib/import/merchant';
 import { importKeys } from '@/lib/import/statement';
-import { everyTwoWeeks, isMonth } from '@/lib/month';
+import { isMonth } from '@/lib/month';
 import { getCurrentUser } from './auth';
-import { listClues, listItemsToCopy, listSameShop } from './data';
+import { itemColumns, listClues, listSameShop } from './data';
 import { getDb } from './db';
 import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
 
@@ -346,72 +348,93 @@ export async function setReducible(input: { id: string; reducible: boolean }): P
 
 const monthSchema = z.string().refine(isMonth);
 
+const paydaySchema = z.iso.date().nullable().default(null);
+const reachSchema = z.enum(['all', 'from', 'only']);
+
 const itemSchema = z.object({
-  id: z.uuid().optional(), // 있으면 고치고, 없으면 새로 적는다
-  month: monthSchema,
+  seriesId: z.uuid().optional(), // 있으면 고치고, 없으면 새로 적는다
+  month: monthSchema, // 보고 있는 달
+  reach: reachSchema,
+  day: paydaySchema, // 2주마다 받는 월급에서 고른 줄의 월급날
   type: z.enum(['income', 'expense']),
   name: z.string().trim().min(1).max(30),
   cents: z.number().int().positive().max(100_000_000),
-  payday: z.iso.date().nullable().default(null), // 2주마다 받는 월급의 받은 날
-  fill: z.boolean().default(false), // 새로 적을 때 이 달의 다른 월급날도 한 줄씩 함께 적는다
+  payday: paydaySchema, // 2주마다 받는 월급의 월급날 하루
 });
 
-export async function saveItem(input: z.input<typeof itemSchema>): Promise<Result> {
+// 되돌릴 때 쓸, 바꾸기 전의 줄들
+type Changed = Result<{ seriesId: string; before: ItemRow[] }>;
+
+/** 항목 하나의 줄들을 새로 계산한 줄들로 바꾼다. */
+async function replaceItem(
+  seriesId: string,
+  userId: string,
+  change: (rows: ItemRow[]) => ItemRow[] | null
+): Promise<Changed> {
+  const result = await getDb().transaction(async (tx): Promise<Changed> => {
+    const mine = eq(monthlyItems.seriesId, seriesId);
+    const before = await tx.select(itemColumns).from(monthlyItems).where(mine).for('update');
+    const rows = change(before);
+    if (!rows) return fail('이미 지운 항목이에요.');
+    await tx.delete(monthlyItems).where(mine);
+    if (rows.length > 0) {
+      await tx
+        .insert(monthlyItems)
+        .values(
+          rows.map(({ cents, ...r }) => ({ ...r, seriesId, amountCents: cents, createdBy: userId }))
+        );
+    }
+    return { ok: true, seriesId, before };
+  });
+  if (result.ok) refresh();
+  return result;
+}
+
+export async function saveItem(input: z.input<typeof itemSchema>): Promise<Changed> {
   const user = await requireUser();
   const parsed = itemSchema.safeParse(input);
   if (!parsed.success) return fail('이름과 0보다 큰 금액을 적어주세요.');
-  const { id, month, type, name, cents: amountCents, payday, fill } = parsed.data;
-  const paydays = payday && fill && !id ? everyTwoWeeks(payday, month) : [payday];
-  if (paydays.some((d) => d && d.slice(0, 7) !== month)) {
-    return fail('월급날은 이 달 날짜로 골라주세요.');
-  }
-  const db = getDb();
-  if (id) {
-    const saved = await db
-      .update(monthlyItems)
-      .set({ name, amountCents, payday })
-      .where(eq(monthlyItems.id, id))
-      .returning({ id: monthlyItems.id });
-    if (saved.length === 0) return fail('이미 지운 항목이에요.');
-  } else {
-    await db
-      .insert(monthlyItems)
-      .values(
-        paydays.map((payday) => ({ month, type, name, amountCents, payday, createdBy: user.id }))
-      );
-  }
-  refresh();
-  return { ok: true };
+  const { seriesId = randomUUID(), month, reach, day, ...next } = parsed.data;
+  if (day && day.slice(0, 7) !== month) return fail('이 달의 월급날이 아니에요.');
+  return replaceItem(seriesId, user.id, (rows) =>
+    parsed.data.seriesId && rows.length === 0
+      ? null
+      : changeItem(rows, { ...next, seriesId }, { reach, month, day })
+  );
 }
 
-export async function deleteItem(id: string): Promise<Result> {
-  await requireUser();
-  if (!z.uuid().safeParse(id).success) return fail('항목을 찾을 수 없어요.');
-  await getDb().delete(monthlyItems).where(eq(monthlyItems.id, id));
-  refresh();
-  return { ok: true };
-}
+const removeSchema = itemSchema
+  .pick({ month: true, reach: true, day: true })
+  .extend({ seriesId: z.uuid() });
 
-/** 앞서 적은 달에서 이 달에 없는 항목을 가져온다. 이미 적은 항목은 건드리지 않는다. */
-export async function copyItems(month: string): Promise<Result> {
+export async function deleteItem(input: z.input<typeof removeSchema>): Promise<Changed> {
   const user = await requireUser();
-  if (!monthSchema.safeParse(month).success) return fail('달을 확인해 주세요.');
-  const { items } = await listItemsToCopy(month);
-  if (items.length === 0) return fail('가져올 항목이 없어요.');
-  await getDb()
-    .insert(monthlyItems)
-    .values(
-      items.map(({ type, name, cents, payday }) => ({
-        month,
-        type,
-        name,
-        amountCents: cents,
-        payday,
-        createdBy: user.id,
-      }))
-    );
-  refresh();
-  return { ok: true };
+  const parsed = removeSchema.safeParse(input);
+  if (!parsed.success) return fail('항목을 찾을 수 없어요.');
+  const { seriesId, ...where } = parsed.data;
+  return replaceItem(seriesId, user.id, (rows) =>
+    rows.length === 0 ? null : changeItem(rows, { ...rows[0], cents: 0 }, where)
+  );
+}
+
+const restoreSchema = z.object({
+  seriesId: z.uuid(),
+  before: z
+    .array(
+      itemSchema
+        .pick({ month: true, type: true, name: true, payday: true })
+        .extend({ everyMonth: z.boolean(), cents: z.number().int().min(0).max(100_000_000) })
+    )
+    .max(1000),
+});
+
+/** 항목을 바꾸기 전으로 되돌린다. */
+export async function restoreItem(input: z.input<typeof restoreSchema>): Promise<Changed> {
+  const user = await requireUser();
+  const parsed = restoreSchema.safeParse(input);
+  if (!parsed.success) return fail('되돌릴 수 없어요.');
+  const { seriesId, before } = parsed.data;
+  return replaceItem(seriesId, user.id, () => before.map((r) => ({ ...r, seriesId })));
 }
 
 export async function deleteRule(key: string): Promise<Result> {

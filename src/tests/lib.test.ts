@@ -7,7 +7,15 @@ import {
   webSearchUrl,
 } from '@/lib/import/merchant';
 import { comparison, missing } from '@/lib/compare';
-import { household, itemsToCopy, paidThreeTimes, percent } from '@/lib/household';
+import {
+  ALWAYS,
+  changeItem,
+  household,
+  itemsFor,
+  paidThreeTimes,
+  percent,
+  type ItemRow,
+} from '@/lib/household';
 import { formatCents, parseCents } from '@/lib/money';
 import {
   currentMonth,
@@ -244,34 +252,104 @@ describe('monthly household', () => {
     expect(percent(190000, 800000)).toBe(24);
     expect(percent(100, 0)).toBeNull();
   });
+});
 
-  const pay = (payday: string | null, cents = 200000, name = '격주 월급') => ({
-    type: 'income' as const, name, cents, payday,
+describe('household items across months', () => {
+  const next = (cents: number, payday: string | null = null, name = '월급') => ({
+    seriesId: 'a', type: 'income' as const, name, cents, payday,
+  });
+  const at = (month: string, reach: 'all' | 'from' | 'only', day: string | null = null) => ({
+    month, reach, day,
+  });
+  const lines = (rows: ItemRow[], month: string) =>
+    itemsFor(rows, month).map((i) => (i.payday ? `${i.payday.slice(5)} ${i.cents}` : i.cents));
+
+  it('shows an item in every month, before and after the one it was typed in', () => {
+    const rows = changeItem([], next(400), at('2026-12', 'all'));
+    expect(rows).toEqual([{ ...next(400), month: ALWAYS, everyMonth: true }]);
+    for (const month of ['2021-01', '2026-11', '2026-12', '2027-05']) {
+      expect(lines(rows, month)).toEqual([400]);
+    }
   });
 
-  it('copies pay every two weeks onto the days it falls on', () => {
-    const december = [pay(null, 400000, '월급'), pay('2026-12-18', 210000), pay('2026-12-04')];
-    const january = itemsToCopy(december, [], '2027-01');
-    expect(january).toEqual([
-      pay(null, 400000, '월급'),
-      pay('2027-01-01', 210000),
-      pay('2027-01-15', 210000),
-      pay('2027-01-29', 210000),
+  it('keeps the past when an amount changes from a month on', () => {
+    let rows = changeItem([], next(400), at('2026-12', 'all'));
+    rows = changeItem(rows, next(450), at('2027-03', 'from'));
+    expect(['2026-12', '2027-02', '2027-03', '2027-09'].map((m) => lines(rows, m)[0])).toEqual([
+      400, 400, 450, 450,
     ]);
-    expect(paidThreeTimes(december)).toBe(false);
-    expect(paidThreeTimes(january)).toBe(true);
-    expect(itemsToCopy(january, [], '2027-02').map((i) => i.payday)).toEqual([
-      null, '2027-02-12', '2027-02-26',
+    // 더 앞의 달부터 바꾸면 그 뒤의 금액도 모두 바뀐다.
+    rows = changeItem(rows, next(420), at('2027-01', 'from'));
+    expect(['2026-12', '2027-01', '2027-03'].map((m) => lines(rows, m)[0])).toEqual([400, 420, 420]);
+    rows = changeItem(rows, next(500), at('2027-03', 'all'));
+    expect(['2026-12', '2027-01', '2027-09'].map((m) => lines(rows, m)[0])).toEqual([500, 500, 500]);
+  });
+
+  it('changes or removes one month only', () => {
+    let rows = changeItem([], next(400), at('2026-12', 'all'));
+    rows = changeItem(rows, next(300), at('2026-11', 'only'));
+    expect(itemsFor(rows, '2026-11')).toMatchObject([{ cents: 300, only: true }]);
+    expect(itemsFor(rows, '2026-12')).toMatchObject([{ cents: 400, only: false }]);
+    rows = changeItem(rows, next(0), at('2026-10', 'only'));
+    expect(lines(rows, '2026-10')).toEqual([]);
+    // 따로 적은 달은 나머지를 바꿔도 그대로 남고, 이름만 따라간다.
+    rows = changeItem(rows, next(500, null, '새 이름'), at('2026-12', 'all'));
+    expect(itemsFor(rows, '2026-11')).toMatchObject([{ cents: 300, name: '새 이름' }]);
+    expect(lines(rows, '2026-10')).toEqual([]);
+    expect(lines(rows, '2026-09')).toEqual([500]);
+    // 그 달에서 "모든 달"을 고르면 그 달도 함께 바뀐다.
+    expect(lines(changeItem(rows, next(600), at('2026-11', 'all')), '2026-11')).toEqual([600]);
+  });
+
+  it('writes something for one month only', () => {
+    const rows = changeItem([], next(90), at('2026-12', 'only'));
+    expect([lines(rows, '2026-11'), lines(rows, '2026-12'), lines(rows, '2027-01')]).toEqual([
+      [], [90], [],
+    ]);
+    expect(changeItem(rows, next(0), at('2026-12', 'only'))).toEqual([]);
+    expect(lines(changeItem(rows, next(90), at('2026-12', 'all')), '2026-11')).toEqual([90]);
+  });
+
+  it('stops an item from a month on, or everywhere', () => {
+    const rows = changeItem([], next(400), at('2026-12', 'all'));
+    const stopped = changeItem(rows, next(0), at('2027-02', 'from'));
+    expect([lines(stopped, '2027-01'), lines(stopped, '2027-02'), lines(stopped, '2028-01')]).toEqual([
+      [400], [], [],
+    ]);
+    expect(changeItem(stopped, next(0), at('2026-12', 'all'))).toEqual([]);
+    // 이 달부터 적은 항목을 그 달부터 지우면 아무것도 남지 않는다.
+    const later = changeItem([], next(50), at('2027-02', 'from'));
+    expect(changeItem(later, next(0), at('2027-02', 'from'))).toEqual([]);
+  });
+
+  it('works out paydays every two weeks in any month', () => {
+    let rows = changeItem([], next(200, '2026-12-18'), at('2026-12', 'all'));
+    expect(lines(rows, '2026-11')).toEqual(['11-06 200', '11-20 200']);
+    expect(lines(rows, '2027-01')).toEqual(['01-01 200', '01-15 200', '01-29 200']);
+    expect(paidThreeTimes(itemsFor(rows, '2027-01'))).toBe(true);
+    expect(paidThreeTimes(itemsFor(rows, '2026-11'))).toBe(false);
+
+    rows = changeItem(rows, next(165), at('2027-01', 'only', '2027-01-15'));
+    expect(lines(rows, '2027-01')).toEqual(['01-01 200', '01-15 165', '01-29 200']);
+    rows = changeItem(rows, next(0), at('2027-01', 'only', '2027-01-29'));
+    expect(lines(rows, '2027-01')).toEqual(['01-01 200', '01-15 165']);
+    rows = changeItem(rows, next(210, '2026-12-04'), at('2026-12', 'from'));
+    expect(lines(rows, '2027-01')).toEqual(['01-01 210', '01-15 165']);
+    // 월급날이 바뀌면 예전 날짜에 따로 적은 금액은 쓰지 않는다.
+    rows = changeItem(rows, next(210, '2026-12-11'), at('2026-12', 'from'));
+    expect(lines(rows, '2027-01')).toEqual(['01-08 210', '01-22 210']);
+    rows = changeItem(rows, next(450), at('2027-01', 'from'));
+    expect([lines(rows, '2026-12'), lines(rows, '2027-01')]).toEqual([
+      ['12-11 210', '12-25 210'], [450],
     ]);
   });
 
-  it('copies nothing already there, and counts the same pay once when only one line has a day', () => {
-    const december = [pay('2026-12-04'), pay(null)];
-    expect(itemsToCopy(december, [], '2027-01').map((i) => i.payday)).toEqual([
-      '2027-01-01', '2027-01-15', '2027-01-29',
-    ]);
-    expect(itemsToCopy(december, [pay('2027-01-15')], '2027-01')).toEqual([]);
-    expect(itemsToCopy([pay(null), pay(null, 190000)], [], '2027-01')).toHaveLength(2);
-    expect(paidThreeTimes([pay(null), pay(null), pay(null)])).toBe(false);
+  it('puts the biggest first and keeps the same pay together', () => {
+    const row = (seriesId: string, cents: number, payday: string | null = null) => ({
+      ...next(cents, payday, seriesId), seriesId, month: ALWAYS, everyMonth: true,
+    });
+    let rows = [row('b', 150, '2026-12-04'), row('c', 100), row('a', 400)];
+    rows = [...rows, { ...row('b', 90, '2026-12-18'), month: '2026-12', everyMonth: false }];
+    expect(itemsFor(rows, '2026-12').map((i) => i.cents)).toEqual([400, 150, 90, 100]);
   });
 });

@@ -4,7 +4,7 @@ import { CategoryIcon } from '@/components/CategoryIcon';
 import { Change } from '@/components/Change';
 import { ScopeBar } from '@/components/ScopeBar';
 import { Button } from '@/components/ui/button';
-import { comparison } from '@/lib/compare';
+import { comparison, missing } from '@/lib/compare';
 import { household } from '@/lib/household';
 import { formatCents } from '@/lib/money';
 import { monthLabel, monthRange, shiftMonth, shortDate } from '@/lib/month';
@@ -153,6 +153,9 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
                 <span className='text-muted-foreground block text-sm'>
                   {income > 0 && `번 돈 ${formatCents(income)} · `}쓴 돈 {formatCents(spent)}
                 </span>
+                {missing(monthRange(month), accounts).partial.length > 0 && (
+                  <span className='block text-sm'>카드 거래가 다 들어 있지 않은 달이에요.</span>
+                )}
               </>
             )}
           </span>

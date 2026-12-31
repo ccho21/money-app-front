@@ -18,7 +18,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { itemsToCopy } from '@/lib/household';
+import { itemsFor } from '@/lib/household';
 import { isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { parseCents } from '@/lib/money';
 import type { Period } from '@/lib/month';
@@ -252,41 +252,29 @@ export async function listSameShop(
     .map(({ id, categoryId, reviewed }) => ({ id, categoryId, reviewed }));
 }
 
-/** 한 달 살림에 적은 월급과 카드 밖 지출 */
-export const listItems = (month: string) =>
-  getDb()
-    .select({
-      id: monthlyItems.id,
-      type: monthlyItems.type,
-      name: monthlyItems.name,
-      cents: monthlyItems.amountCents,
-      payday: monthlyItems.payday,
-    })
+/** 한 달 살림에서 이 달에 나올 월급과 카드 밖 지출 */
+export async function listItems(month: string) {
+  const rows = await getDb()
+    .select(itemColumns)
     .from(monthlyItems)
-    .where(eq(monthlyItems.month, month))
-    .orderBy(
-      // 큰 금액부터. 이름이 같은 월급은 금액이 달라도 모아서 받은 날 순서로 둔다.
-      desc(
-        sql`max(${monthlyItems.amountCents}) over (partition by ${monthlyItems.type}, ${monthlyItems.name})`
-      ),
-      asc(monthlyItems.name),
-      asc(monthlyItems.payday),
-      desc(monthlyItems.amountCents),
-      asc(monthlyItems.id)
+    .where(
+      or(
+        eq(monthlyItems.month, month),
+        and(eq(monthlyItems.everyMonth, true), lt(monthlyItems.month, month))
+      )
     );
-
-export type Item = Awaited<ReturnType<typeof listItems>>[number];
-
-/** 이 달보다 앞서 마지막으로 적은 달과, 거기서 가져올 항목 */
-export async function listItemsToCopy(month: string) {
-  const [row] = await getDb()
-    .select({ from: max(monthlyItems.month) })
-    .from(monthlyItems)
-    .where(lt(monthlyItems.month, month));
-  if (!row?.from) return { from: null, items: [] };
-  const [earlier, now] = await Promise.all([listItems(row.from), listItems(month)]);
-  return { from: row.from, items: itemsToCopy(earlier, now, month) };
+  return itemsFor(rows, month);
 }
+
+export const itemColumns = {
+  seriesId: monthlyItems.seriesId,
+  month: monthlyItems.month,
+  everyMonth: monthlyItems.everyMonth,
+  type: monthlyItems.type,
+  name: monthlyItems.name,
+  cents: monthlyItems.amountCents,
+  payday: monthlyItems.payday,
+};
 
 export const listRules = () =>
   getDb()
