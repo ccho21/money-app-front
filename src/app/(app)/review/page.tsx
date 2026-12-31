@@ -12,14 +12,16 @@ import {
   listDecided,
   listToReview,
   listUnknown,
+  listWaiting,
 } from '@/server/data';
 import { ReviewQueue } from './ReviewQueue';
 
 const PAGE = 100;
+const VIEWS = ['queue', 'list', 'unknown', 'decided'] as const; // list는 확인할 거래를 한꺼번에 보는 목록
 
 export default async function ReviewPage({ searchParams }: { searchParams: Search }) {
   const p = await searchParams;
-  const view = p.view === 'decided' || p.view === 'unknown' ? p.view : 'queue';
+  const view = VIEWS.find((v) => v === p.view) ?? 'queue';
   const q = typeof p.q === 'string' ? p.q.trim().slice(0, 60) || undefined : undefined;
   const show = Math.min(Math.max(Number(p.show) || PAGE, PAGE), 5000);
   const [toReview, unknown, decided] = await Promise.all([
@@ -27,6 +29,8 @@ export default async function ReviewPage({ searchParams }: { searchParams: Searc
     countUnknown(),
     countDecided(),
   ]);
+  const waiting = toReview - unknown;
+  const tab = view === 'list' ? 'queue' : view;
 
   const tabs = [
     { view: 'queue', href: '/review', label: '확인할 거래' },
@@ -41,10 +45,10 @@ export default async function ReviewPage({ searchParams }: { searchParams: Searc
           <Link
             key={t.view}
             href={t.href}
-            aria-current={view === t.view ? 'page' : undefined}
+            aria-current={tab === t.view ? 'page' : undefined}
             className={cn(
               'text-muted-foreground flex h-10 items-center justify-center rounded-md text-sm whitespace-nowrap',
-              view === t.view && 'bg-background text-foreground font-medium shadow-xs'
+              tab === t.view && 'bg-background text-foreground font-medium shadow-xs'
             )}
           >
             {t.label}
@@ -54,9 +58,21 @@ export default async function ReviewPage({ searchParams }: { searchParams: Searc
       {view === 'queue' && (
         <ReviewQueue
           items={await listToReview()}
-          total={toReview - unknown}
+          total={waiting}
           categories={await listCategories()}
         />
+      )}
+      {view === 'list' && (
+        <>
+          <div className='flex items-center justify-between gap-3'>
+            <h1 className='font-semibold'>확인할 거래 모두 {waiting}건</h1>
+            <Button asChild size='sm' variant='outline'>
+              <Link href='/review'>하나씩 정하기</Link>
+            </Button>
+          </div>
+          {waiting > 0 && <SearchForm view='list' label='확인할 거래 검색' q={q} />}
+          <TransactionList items={await listWaiting(q)} detailed />
+        </>
       )}
       {view === 'unknown' && (
         <>

@@ -5,7 +5,7 @@ import { useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { forgetMonth } from '@/components/RememberMonth';
 import { Button } from '@/components/ui/button';
-import { readStatement, type Statement } from '@/lib/import/statement';
+import { FIRST_DAY, readStatement, type Statement } from '@/lib/import/statement';
 import { formatCents } from '@/lib/money';
 import { importStatement } from '@/server/actions';
 
@@ -14,6 +14,8 @@ type Item = Statement & {
   status: 'ready' | 'done' | 'failed';
   message?: string;
 };
+
+const BEFORE = `${FIRST_DAY.slice(0, 4)}년 이전`;
 
 export function ImportForm({ cards }: { cards: string[] }) {
   const input = useRef<HTMLInputElement>(null);
@@ -32,7 +34,9 @@ export function ImportForm({ cards }: { cards: string[] }) {
               ...statement,
               name: file.name,
               status: 'failed',
-              message: '거래를 찾지 못했어요. 카드사에서 받은 CSV가 맞는지 확인해 주세요.',
+              message: statement.tooOld
+                ? `${BEFORE} 거래만 들어 있어서 저장할 것이 없어요.`
+                : '거래를 찾지 못했어요. 카드사에서 받은 CSV가 맞는지 확인해 주세요.',
             };
       })
     );
@@ -172,6 +176,12 @@ function FileCard({
             </dd>
             <dt className='text-muted-foreground'>카드 대금 납부</dt>
             <dd>{payments.length}건, 합계에서 제외</dd>
+            {item.tooOld > 0 && (
+              <>
+                <dt className='text-muted-foreground'>{BEFORE}</dt>
+                <dd>{item.tooOld}건, 저장하지 않아요</dd>
+              </>
+            )}
             {item.skipped > 0 && (
               <>
                 <dt className='text-warning'>읽지 못한 줄</dt>

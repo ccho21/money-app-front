@@ -57,6 +57,22 @@ describe('readStatement', () => {
   });
 });
 
+describe('charges from before 2026', () => {
+  const row = (date: string) => `${date},TIM HORTONS,2.50,,`;
+
+  it('are left out and counted', () => {
+    const s = readStatement(['2025-12-31', '2026-01-01', '2021-09-22'].map(row).join('\n'), 'cibc.csv');
+    expect(s.rows.map((r) => r.date)).toEqual(['2026-01-01']);
+    expect(s).toMatchObject({ tooOld: 2, skipped: 0 });
+  });
+
+  it('do not change how the others are recognized', () => {
+    const all = readStatement(['2025-12-31', '2026-01-01', '2026-01-01'].map(row).join('\n'), 'cibc.csv');
+    const later = readStatement(['2026-01-01', '2026-01-01'].map(row).join('\n'), 'cibc.csv');
+    expect(importKeys('CIBC', all.rows)).toEqual(importKeys('CIBC', later.rows));
+  });
+});
+
 describe('importKeys', () => {
   it('is stable and tells repeat purchases apart', () => {
     const { rows } = readStatement(BMO, 'bmo.csv');

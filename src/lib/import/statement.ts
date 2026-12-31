@@ -1,6 +1,9 @@
 import { parseCents } from '@/lib/money';
 import { parseCsv } from './csv';
 
+/** 이보다 앞선 거래는 저장하지 않는다. 카드사 파일에 몇 해 전 거래까지 들어 있어도 뺀다. */
+export const FIRST_DAY = '2026-01-01';
+
 export interface StatementRow {
   date: string; // YYYY-MM-DD
   description: string;
@@ -12,6 +15,7 @@ export interface Statement {
   card: string; // 추측한 카드 이름. 모르면 빈 문자열
   rows: StatementRow[];
   skipped: number; // 읽지 못한 줄 수
+  tooOld: number; // FIRST_DAY보다 앞서서 뺀 거래 수
 }
 
 function parseDate(value: string): string | null {
@@ -101,10 +105,12 @@ export function readStatement(text: string, fileName: string): Statement {
     if (basis.filter((t) => t.cents < 0).length > basis.length / 2) sign = -1;
   }
 
+  const recent = raw.filter((t) => t.date >= FIRST_DAY);
   return {
     card: guessCard(fileName, header, hasHeader),
     skipped,
-    rows: raw.map((t) => {
+    tooOld: raw.length - recent.length,
+    rows: recent.map((t) => {
       const cents = t.cents * sign;
       return {
         date: t.date,

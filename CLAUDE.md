@@ -9,6 +9,7 @@
 - 은행 자동 연동(Plaid 등)은 하지 않고 CSV 업로드로 간다.
 - 예산, 반복 거래, 이체, 달력, 푸시는 일부러 뺐다. 예전 코드는 `style-refactoring` 브랜치에 있다.
 - 월급과 카드 밖 지출(모기지 등)은 "한 달 살림"(`monthly_items`)에 적는다. 한 번 적으면 모든 달에 나오고, 고칠 때 모든 달, 이 달부터, 이 달만 중에서 고른다. 달마다 복사하지 않고 `src/lib/household.ts`에서 계산한다. 카드 거래와 섞지 않는다.
+- 2026년부터의 거래만 저장한다. CSV에 그 전 거래가 있으면 뺀다(`src/lib/import/statement.ts`의 `FIRST_DAY`).
 - DB는 Drizzle을 쓴다. 조회는 `src/server/data.ts`, 저장은 서버 액션(`src/server/actions.ts`)에 둔다.
 - 허용된 가족(`ALLOWED_EMAILS`)은 모두 같은 데이터를 본다. 사용자별로 나누지 않는다.
 

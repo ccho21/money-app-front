@@ -43,6 +43,9 @@ const needsReview = and(
   eq(transactions.excluded, false)
 );
 
+// "확인할 거래" = 확인 필요 중에서 아직 미뤄두지 않은 것
+const waiting = and(needsReview, isNull(transactions.note));
+
 // "모르는 거래" = 확인 필요 중에서 메모를 남기고 미뤄둔 것. 메모가 빈 글자여도 된다.
 const unknown = and(needsReview, isNotNull(transactions.note));
 
@@ -180,7 +183,7 @@ const newestFirst = async (where: SQL | undefined, limit = 5000) => {
 /** 확인할 거래와, 한 번에 함께 정할 수 있는 같은 가게의 다른 거래 수(sameShop) */
 export async function listToReview() {
   const [items, shops] = await Promise.all([
-    newestFirst(and(needsReview, isNull(transactions.note)), 500),
+    newestFirst(waiting, 500),
     getDb()
       .select({
         merchantKey: transactions.merchantKey,
@@ -204,6 +207,8 @@ export async function listToReview() {
 }
 export type ToReview = Awaited<ReturnType<typeof listToReview>>[number];
 
+export const listWaiting = (q?: string) =>
+  newestFirst(and(waiting, q ? matches(q) : undefined));
 export const listUnknown = (q?: string) =>
   newestFirst(and(unknown, q ? matches(q) : undefined));
 export const listDecided = ({ q, limit }: { q?: string; limit: number }) =>

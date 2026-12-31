@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -182,6 +183,12 @@ export function ReviewQueue({
     </Button>
   );
 
+  const asList = (
+    <Button asChild size='sm' variant='outline'>
+      <Link href='/review?view=list'>전체 목록 보기</Link>
+    </Button>
+  );
+
   // 버튼 위치가 움직이지 않도록 카테고리 아래에 둔다.
   const lastDecision = last && (
     <section aria-label='방금 정한 거래' className='bg-muted space-y-2 rounded-lg p-3 text-left'>
@@ -245,6 +252,7 @@ export function ReviewQueue({
             </Button>
           )}
         </div>
+        {left > 0 && asList}
         {lastDecision}
       </div>
     );
@@ -252,17 +260,20 @@ export function ReviewQueue({
 
   return (
     <div className='space-y-4'>
-      <div className='flex items-baseline justify-between gap-3'>
-        <h1 className='font-semibold'>{left}건 남았어요</h1>
-        <p className='text-muted-foreground text-sm'>
-          {saving
-            ? '저장 중'
-            : currentDecision
-              ? `정한 거래: ${name(currentDecision.categoryId)}`
-              : last
-                ? '여기까지 저장됐어요'
-                : '누르면 바로 저장돼요'}
-        </p>
+      <div className='flex items-center justify-between gap-3'>
+        <div>
+          <h1 className='font-semibold'>{left}건 남았어요</h1>
+          <p className='text-muted-foreground text-sm'>
+            {saving
+              ? '저장 중'
+              : currentDecision
+                ? `정한 거래: ${name(currentDecision.categoryId)}`
+                : last
+                  ? '여기까지 저장됐어요'
+                  : '누르면 바로 저장돼요'}
+          </p>
+        </div>
+        {asList}
       </div>
       <TransactionEditor
         key={`${current.id}-${currentDecision?.key ?? ''}`}
