@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAction } from '@/components/useAction';
 import { formatCents, parseCents } from '@/lib/money';
+import { monthRange, shortDate } from '@/lib/month';
 import { copyItems, deleteItem, saveItem, setReducible } from '@/server/actions';
 import type { Category, Item } from '@/server/data';
 
-type Draft = Pick<Item, 'name' | 'cents'>;
+type Draft = Pick<Item, 'name' | 'cents' | 'payday'>;
 
 /** 번 돈이나 카드 밖 지출의 목록. 누르면 그 자리에서 고친다. */
 export function Items({
@@ -25,17 +26,20 @@ export function Items({
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const { pending, run } = useAction();
-  const save = (draft: Draft, id?: string, onDone?: () => void) =>
-    run(() => saveItem({ id, month, type, ...draft }), onDone);
+  const save = (
+    draft: Draft,
+    options: { id?: string; fill?: boolean } = {},
+    onDone?: () => void
+  ) => run(() => saveItem({ month, type, ...draft, ...options }), onDone);
 
-  const remove = ({ id, name, cents }: Item) =>
+  const remove = ({ id, name, cents, payday }: Item) =>
     run(
       () => deleteItem(id),
       () => {
         setEditing(null);
         toast.success(`${name} 항목을 지웠어요.`, {
           duration: 10_000,
-          action: { label: '되돌리기', onClick: () => save({ name, cents }) },
+          action: { label: '되돌리기', onClick: () => save({ name, cents, payday }) },
         });
       }
     );
@@ -48,8 +52,10 @@ export function Items({
             {editing === item.id ? (
               <ItemForm
                 item={item}
+                month={month}
+                type={type}
                 example={example}
-                onSubmit={(draft) => save(draft, item.id, () => setEditing(null))}
+                onSubmit={(draft) => save(draft, { id: item.id }, () => setEditing(null))}
               >
                 <div className='flex gap-2 pb-2'>
                   <Button size='sm' disabled={pending}>
@@ -75,14 +81,24 @@ export function Items({
                 className='flex min-h-11 w-full items-center justify-between gap-3 text-left'
                 onClick={() => setEditing(item.id)}
               >
-                <span className='min-w-0'>{item.name}</span>
+                <span className='min-w-0'>
+                  {item.name}
+                  {item.payday && (
+                    <span className='text-muted-foreground text-sm'> · {shortDate(item.payday)}</span>
+                  )}
+                </span>
                 <span className='shrink-0 tabular-nums'>{formatCents(item.cents)}</span>
               </button>
             )}
           </li>
         ))}
       </ul>
-      <ItemForm example={example} onSubmit={(draft, clear) => save(draft, undefined, clear)}>
+      <ItemForm
+        month={month}
+        type={type}
+        example={example}
+        onSubmit={(draft, clear) => save(draft, { fill: true }, clear)}
+      >
         <Button variant='outline' className='w-full' disabled={pending}>
           추가
         </Button>
@@ -93,17 +109,24 @@ export function Items({
 
 function ItemForm({
   item,
+  month,
+  type,
   example,
   onSubmit,
   children,
 }: {
-  item?: Item;
+  item?: Item; // 없으면 새로 적는다
+  month: string;
+  type: Item['type'];
   example: string;
   onSubmit: (draft: Draft, clear: () => void) => void;
   children: React.ReactNode;
 }) {
   const [name, setName] = useState(item?.name ?? '');
   const [amount, setAmount] = useState(item ? (item.cents / 100).toFixed(2) : '');
+  const [biweekly, setBiweekly] = useState(!!item?.payday);
+  const [payday, setPayday] = useState(item?.payday ?? '');
+  const { from, to } = monthRange(month);
   return (
     <form
       className='space-y-2'
@@ -114,9 +137,11 @@ function ItemForm({
           toast.error('이름과 0보다 큰 금액을 적어주세요.');
           return;
         }
-        onSubmit({ name, cents }, () => {
+        onSubmit({ name, cents, payday: biweekly ? payday : null }, () => {
           setName('');
           setAmount('');
+          setBiweekly(false);
+          setPayday('');
         });
       }}
     >
@@ -139,6 +164,36 @@ function ItemForm({
           onChange={(e) => setAmount(e.target.value)}
         />
       </div>
+      {type === 'income' && (
+        <label className='flex min-h-11 items-center gap-3 text-sm'>
+          <input
+            type='checkbox'
+            checked={biweekly}
+            onChange={(e) => setBiweekly(e.target.checked)}
+            className='accent-primary size-5 shrink-0'
+          />
+          2주마다 받아요
+        </label>
+      )}
+      {biweekly && (
+        <label className='block pb-1 text-sm'>
+          {item ? '받은 날' : '월급날 하루'}
+          <Input
+            type='date'
+            required
+            min={item && from}
+            max={item && to}
+            className='mt-1 appearance-none'
+            value={payday}
+            onChange={(e) => setPayday(e.target.value)}
+          />
+          <span className='text-muted-foreground mt-1 block'>
+            {item
+              ? '이 줄만 바뀌어요. 다음 달로 가져올 때 이 날짜로 월급날을 계산해요.'
+              : '금액은 한 번 받는 금액이에요. 이 달의 다른 월급날도 한 줄씩 함께 적어드려요.'}
+          </span>
+        </label>
+      )}
       {children}
     </form>
   );

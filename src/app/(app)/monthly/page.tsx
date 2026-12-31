@@ -3,9 +3,9 @@ import { ChevronLeft } from 'lucide-react';
 import { ScopeBar } from '@/components/ScopeBar';
 import { TransactionList } from '@/components/TransactionList';
 import { Button } from '@/components/ui/button';
-import { household, percent } from '@/lib/household';
+import { household, paidThreeTimes, percent } from '@/lib/household';
 import { formatCents } from '@/lib/money';
-import { monthLabel, monthRange } from '@/lib/month';
+import { monthLabel, monthRange, shortDate } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
 import { cn } from '@/lib/utils';
 import {
@@ -72,6 +72,11 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
               ? '번 돈을 적으면 남은 돈이 나와요.'
               : share !== null && `번 돈의 ${share}%`}
           </p>
+          {paidThreeTimes(items) && (
+            <p className='mt-1 text-sm'>
+              이 달은 2주마다 받는 월급이 세 번 들어와서, 평소보다 많이 남을 수 있어요.
+            </p>
+          )}
           <dl className='bg-muted mt-3 grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 rounded-lg p-4'>
             <dt>번 돈</dt>
             <dd className='text-right tabular-nums'>{formatCents(income)}</dd>
@@ -91,7 +96,7 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
           <CopyItems
             month={month}
             from={monthLabel(copy.from)}
-            names={copy.items.map((i) => i.name)}
+            names={copy.items.map((i) => (i.payday ? `${i.name} ${shortDate(i.payday)}` : i.name))}
           />
         )}
       </div>

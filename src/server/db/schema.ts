@@ -96,6 +96,7 @@ export const monthlyItems = pgTable(
     type: categoryType('type').notNull(), // income = 번 돈, expense = 카드 밖 지출
     name: text('name').notNull(),
     amountCents: integer('amount_cents').notNull(), // 번 돈도 지출도 양수
+    payday: date('payday', { mode: 'string' }), // 2주마다 받는 월급이면 받은 날, 아니면 없음
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',
     }),

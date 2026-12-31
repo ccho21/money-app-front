@@ -1,0 +1,1 @@
+ALTER TABLE "monthly_items" ADD COLUMN "payday" date;

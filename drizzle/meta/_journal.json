@@ -50,6 +50,13 @@
       "when": 1798724799596,
       "tag": "0006_monthly-items",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798726722698,
+      "tag": "0007_paydays",
+      "breakpoints": true
     }
   ]
 }

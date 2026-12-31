@@ -7,10 +7,11 @@ import {
   webSearchUrl,
 } from '@/lib/import/merchant';
 import { comparison, missing } from '@/lib/compare';
-import { household, percent } from '@/lib/household';
+import { household, itemsToCopy, paidThreeTimes, percent } from '@/lib/household';
 import { formatCents, parseCents } from '@/lib/money';
 import {
   currentMonth,
+  everyTwoWeeks,
   isMonth,
   monthRange,
   periodLabel,
@@ -86,6 +87,18 @@ describe('months', () => {
     expect(periodLabel({ from: '2026-11-15', to: '2026-12-04' })).toBe('2026년 11/15 ~ 12/4');
     expect(periodLabel({ from: '2025-12-30', to: '2026-01-05' })).toBe('2025년 12/30 ~ 2026년 1/5');
     expect(periodLabel({ from: '2026-12-05', to: '2026-12-05' })).toBe('2026년 12/5');
+  });
+
+  it('finds every other week in a month, from any one of the days', () => {
+    const december = ['2026-12-04', '2026-12-18'];
+    for (const day of [...december, '2027-01-01', '2026-06-05', '2028-01-14']) {
+      expect(everyTwoWeeks(day, '2026-12')).toEqual(december);
+    }
+    expect(everyTwoWeeks('2026-12-18', '2027-01')).toEqual(['2027-01-01', '2027-01-15', '2027-01-29']);
+    expect(everyTwoWeeks('2027-01-29', '2027-02')).toEqual(['2027-02-12', '2027-02-26']);
+    // 서머타임이 바뀌는 달에도 하루씩 밀리지 않는다.
+    expect(everyTwoWeeks('2027-02-26', '2027-03')).toEqual(['2027-03-12', '2027-03-26']);
+    expect(everyTwoWeeks('2027-10-22', '2027-11')).toEqual(['2027-11-05', '2027-11-19']);
   });
 
   it('names the weekday without shifting the date', () => {
@@ -230,5 +243,35 @@ describe('monthly household', () => {
     expect(household([], 320000)).toEqual({ income: 0, other: 0, spent: 320000, left: -320000 });
     expect(percent(190000, 800000)).toBe(24);
     expect(percent(100, 0)).toBeNull();
+  });
+
+  const pay = (payday: string | null, cents = 200000, name = '격주 월급') => ({
+    type: 'income' as const, name, cents, payday,
+  });
+
+  it('copies pay every two weeks onto the days it falls on', () => {
+    const december = [pay(null, 400000, '월급'), pay('2026-12-18', 210000), pay('2026-12-04')];
+    const january = itemsToCopy(december, [], '2027-01');
+    expect(january).toEqual([
+      pay(null, 400000, '월급'),
+      pay('2027-01-01', 210000),
+      pay('2027-01-15', 210000),
+      pay('2027-01-29', 210000),
+    ]);
+    expect(paidThreeTimes(december)).toBe(false);
+    expect(paidThreeTimes(january)).toBe(true);
+    expect(itemsToCopy(january, [], '2027-02').map((i) => i.payday)).toEqual([
+      null, '2027-02-12', '2027-02-26',
+    ]);
+  });
+
+  it('copies nothing already there, and counts the same pay once when only one line has a day', () => {
+    const december = [pay('2026-12-04'), pay(null)];
+    expect(itemsToCopy(december, [], '2027-01').map((i) => i.payday)).toEqual([
+      '2027-01-01', '2027-01-15', '2027-01-29',
+    ]);
+    expect(itemsToCopy(december, [pay('2027-01-15')], '2027-01')).toEqual([]);
+    expect(itemsToCopy([pay(null), pay(null, 190000)], [], '2027-01')).toHaveLength(2);
+    expect(paidThreeTimes([pay(null), pay(null), pay(null)])).toBe(false);
   });
 });

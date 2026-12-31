@@ -10,7 +10,7 @@ import {
   merchantKey,
 } from '@/lib/import/merchant';
 import { importKeys } from '@/lib/import/statement';
-import { isMonth } from '@/lib/month';
+import { everyTwoWeeks, isMonth } from '@/lib/month';
 import { getCurrentUser } from './auth';
 import { listClues, listItemsToCopy, listSameShop } from './data';
 import { getDb } from './db';
@@ -352,23 +352,33 @@ const itemSchema = z.object({
   type: z.enum(['income', 'expense']),
   name: z.string().trim().min(1).max(30),
   cents: z.number().int().positive().max(100_000_000),
+  payday: z.iso.date().nullable().default(null), // 2주마다 받는 월급의 받은 날
+  fill: z.boolean().default(false), // 새로 적을 때 이 달의 다른 월급날도 한 줄씩 함께 적는다
 });
 
 export async function saveItem(input: z.input<typeof itemSchema>): Promise<Result> {
   const user = await requireUser();
   const parsed = itemSchema.safeParse(input);
   if (!parsed.success) return fail('이름과 0보다 큰 금액을 적어주세요.');
-  const { id, month, type, name, cents: amountCents } = parsed.data;
+  const { id, month, type, name, cents: amountCents, payday, fill } = parsed.data;
+  const paydays = payday && fill && !id ? everyTwoWeeks(payday, month) : [payday];
+  if (paydays.some((d) => d && d.slice(0, 7) !== month)) {
+    return fail('월급날은 이 달 날짜로 골라주세요.');
+  }
   const db = getDb();
   if (id) {
     const saved = await db
       .update(monthlyItems)
-      .set({ name, amountCents })
+      .set({ name, amountCents, payday })
       .where(eq(monthlyItems.id, id))
       .returning({ id: monthlyItems.id });
     if (saved.length === 0) return fail('이미 지운 항목이에요.');
   } else {
-    await db.insert(monthlyItems).values({ month, type, name, amountCents, createdBy: user.id });
+    await db
+      .insert(monthlyItems)
+      .values(
+        paydays.map((payday) => ({ month, type, name, amountCents, payday, createdBy: user.id }))
+      );
   }
   refresh();
   return { ok: true };
@@ -391,11 +401,12 @@ export async function copyItems(month: string): Promise<Result> {
   await getDb()
     .insert(monthlyItems)
     .values(
-      items.map(({ type, name, cents }) => ({
+      items.map(({ type, name, cents, payday }) => ({
         month,
         type,
         name,
         amountCents: cents,
+        payday,
         createdBy: user.id,
       }))
     );

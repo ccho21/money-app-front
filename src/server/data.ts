@@ -18,6 +18,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { itemsToCopy } from '@/lib/household';
 import { isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { parseCents } from '@/lib/money';
 import type { Period } from '@/lib/month';
@@ -259,14 +260,24 @@ export const listItems = (month: string) =>
       type: monthlyItems.type,
       name: monthlyItems.name,
       cents: monthlyItems.amountCents,
+      payday: monthlyItems.payday,
     })
     .from(monthlyItems)
     .where(eq(monthlyItems.month, month))
-    .orderBy(desc(monthlyItems.amountCents), asc(monthlyItems.name), asc(monthlyItems.id));
+    .orderBy(
+      // 큰 금액부터. 이름이 같은 월급은 금액이 달라도 모아서 받은 날 순서로 둔다.
+      desc(
+        sql`max(${monthlyItems.amountCents}) over (partition by ${monthlyItems.type}, ${monthlyItems.name})`
+      ),
+      asc(monthlyItems.name),
+      asc(monthlyItems.payday),
+      desc(monthlyItems.amountCents),
+      asc(monthlyItems.id)
+    );
 
 export type Item = Awaited<ReturnType<typeof listItems>>[number];
 
-/** 이 달보다 앞서 마지막으로 적은 달의 항목 중에서 이 달에 아직 없는 것 */
+/** 이 달보다 앞서 마지막으로 적은 달과, 거기서 가져올 항목 */
 export async function listItemsToCopy(month: string) {
   const [row] = await getDb()
     .select({ from: max(monthlyItems.month) })
@@ -274,10 +285,7 @@ export async function listItemsToCopy(month: string) {
     .where(lt(monthlyItems.month, month));
   if (!row?.from) return { from: null, items: [] };
   const [earlier, now] = await Promise.all([listItems(row.from), listItems(month)]);
-  return {
-    from: row.from,
-    items: earlier.filter((e) => !now.some((n) => n.type === e.type && n.name === e.name)),
-  };
+  return { from: row.from, items: itemsToCopy(earlier, now, month) };
 }
 
 export const listRules = () =>
