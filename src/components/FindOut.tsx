@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { terminalHint, webSearchUrl } from '@/lib/import/merchant';
+import { terminalHint } from '@/lib/import/merchant';
 import { formatCents } from '@/lib/money';
 import { loadClues } from '@/server/actions';
 import type { Tx } from '@/server/data';
@@ -55,11 +55,6 @@ export function FindOut({ tx, onAside }: { tx: Tx; onAside?: (note: string) => v
       {open && (
         <div className='space-y-4 rounded-lg border p-4'>
           {hint && <p className='text-sm'>{hint}</p>}
-          <Button asChild variant='secondary' className='w-full'>
-            <a href={webSearchUrl(tx.description)} target='_blank' rel='noreferrer'>
-              웹에서 가게 이름 찾기
-            </a>
-          </Button>
           {!clues && <p className='text-muted-foreground text-sm'>단서를 찾고 있어요.</p>}
           {clues === 'failed' && (
             <p className='text-destructive text-sm'>단서를 불러오지 못했어요. 닫았다 다시 열어주세요.</p>

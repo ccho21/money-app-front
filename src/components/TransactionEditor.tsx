@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { isManualCategory } from '@/lib/import/merchant';
+import { isManualCategory, webSearchUrl } from '@/lib/import/merchant';
 import { formatCents, parseCents } from '@/lib/money';
 import { weekday } from '@/lib/month';
 import { cn } from '@/lib/utils';
@@ -112,10 +113,19 @@ export function TransactionEditor({
         <p className={cn('text-2xl font-semibold', onDecide && 'flex min-h-16 items-end')}>
           {tx.description}
         </p>
-        <p className='text-2xl tabular-nums'>{formatCents(tx.cents)}</p>
-        <p className='text-muted-foreground mt-1 text-sm'>
-          {tx.date} ({weekday(tx.date)}) · {tx.card}
-        </p>
+        <div className='flex items-end justify-between gap-3'>
+          <div className='min-w-0'>
+            <p className='text-2xl tabular-nums'>{formatCents(tx.cents)}</p>
+            <p className='text-muted-foreground mt-1 text-sm'>
+              {tx.date} ({weekday(tx.date)}) · {tx.card}
+            </p>
+          </div>
+          <Button asChild variant='outline'>
+            <a href={webSearchUrl(tx.description)} target='_blank' rel='noreferrer'>
+              <Search aria-hidden />웹 검색
+            </a>
+          </Button>
+        </div>
       </div>
 
       {instant && rememberRow}

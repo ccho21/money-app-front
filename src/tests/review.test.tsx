@@ -122,11 +122,16 @@ it('brings the charge back when saving fails', async () => {
   await shows('4건 남았어요');
 });
 
+it('searches the web for the charge on screen', async () => {
+  const href = () => screen.getByRole('link', { name: '웹 검색' }).getAttribute('href');
+  expect(href()).toBe('https://www.google.com/search?q=POP+SHOP+%231');
+  await tap('건너뛰기');
+  expect(href()).toBe('https://www.google.com/search?q=TOY+BARN+%232');
+});
+
 it('shows clues and sets an unknown charge aside with a memo', async () => {
   await tap('모르는 거래예요');
   await shows('TOY BARN #2');
-  const link = screen.getByRole('link', { name: '웹에서 가게 이름 찾기' });
-  expect(link.getAttribute('href')).toBe('https://www.google.com/search?q=POP+SHOP+%231');
   fireEvent.change(screen.getByLabelText('메모'), { target: { value: '물어보기' } });
   await tap('모르는 거래에 모아두기');
   expect(setAside).toHaveBeenCalledWith({ id: '1', note: '물어보기' });
