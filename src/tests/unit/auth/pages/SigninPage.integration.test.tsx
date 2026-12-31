@@ -1,63 +1,28 @@
 import SigninPage from '@/app/auth/signin/page';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { wrapper } from '@/tests/test-utils';
-import { useRouter } from 'next/navigation';
-import { signin } from '@/modules/auth/hooks/hooks';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { signIn } from 'next-auth/react';
+import { useSearchParams } from 'next/navigation';
 
-jest.mock('next/navigation', () => ({ useRouter: jest.fn() }));
-jest.mock('@/modules/auth/hooks/hooks', () => ({ signin: jest.fn() }));
-
-jest.mock('@/modules/auth/components/RedirectIfAuthenticated', () => {
-  const Mock = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-  Mock.displayName = 'MockRedirectIfAuthenticated';
-  return {
-    __esModule: true,
-    default: Mock,
-  };
-});
-
-jest.mock('@/modules/auth/store/useAuthStore', () => ({
-  useAuthStore: () => ({ error: null }),
+jest.mock('next-auth/react', () => ({ signIn: jest.fn() }));
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: jest.fn() }),
+  useSearchParams: jest.fn(),
 }));
 
 describe('SigninPage integration', () => {
-  const push = jest.fn();
+  const open = (query = '') => {
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams(query));
+    render(<SigninPage />);
+  };
 
-  beforeEach(() => {
-    (useRouter as jest.Mock).mockReturnValue({ push });
-    (signin as jest.Mock).mockResolvedValue(true);
+  it('starts Google sign-in', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }));
+    expect(signIn).toHaveBeenCalledWith('google', { callbackUrl: '/dashboard' });
   });
 
-  afterEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('submits credentials and navigates on success', async () => {
-    render(<SigninPage />, { wrapper: wrapper() });
-
-    // 🎯 "로그인" 버튼만 정확히 선택 (Google 로그인과 구분)
-    const loginButton = screen.getByRole('button', { name: /^로그인$/i });
-    fireEvent.click(loginButton);
-
-    expect(signin).toHaveBeenCalledWith('seeduser@example.com', 'secure123');
-
-    await waitFor(() => {
-      expect(push).toHaveBeenCalledWith('/dashboard');
-    });
-  });
-
-  it('does not navigate if signin fails', async () => {
-    (signin as jest.Mock).mockResolvedValue(false);
-
-    render(<SigninPage />, { wrapper: wrapper() });
-
-    const loginButton = screen.getByRole('button', { name: /^로그인$/i });
-    fireEvent.click(loginButton);
-
-    expect(signin).toHaveBeenCalled();
-
-    await waitFor(() => {
-      expect(push).not.toHaveBeenCalled();
-    });
+  it('explains when the account is not on the family list', () => {
+    open('error=AccessDenied');
+    expect(screen.getByText('허용된 가족 계정이 아니에요.')).toBeInTheDocument();
   });
 });

@@ -7,10 +7,6 @@ jest.mock('@/modules/auth/hooks/useAuthRedirectSync', () => ({
   default: jest.fn(),
 }));
 
-jest.mock('@/modules/shared/hooks/budgetAlert', () => ({
-  useBudgetAlert: jest.fn(),
-}));
-
 jest.mock('@/modules/auth/components/AuthGuard', () => {
   const MockAuthGuard = (props: { children: React.ReactNode }) => (
     <div>AuthGuard: {props.children}</div>

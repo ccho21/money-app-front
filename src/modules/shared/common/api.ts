@@ -1,9 +1,6 @@
 import { useAuthStore } from '@/modules/auth/store/useAuthStore';
 
-export const API_BASE_URL =
-  process.env.NODE_ENV === 'production'
-    ? 'http://localhost:8080/api' // ✅ vercel.json 프록시용
-    : 'http://localhost:8080/api'; // ✅ 로컬 백엔드 직접 요청
+const API_BASE_URL = '/api';
 
 // ⛳ 에러 응답 핸들링
 async function handleResponse<T>(res: Response): Promise<T> {
@@ -13,15 +10,6 @@ async function handleResponse<T>(res: Response): Promise<T> {
     throw new Error(message);
   }
   return res.json();
-}
-
-// ✅ Refresh 토큰 시도 함수
-async function tryRefreshToken(): Promise<boolean> {
-  const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include', // 반드시 있어야 함 (쿠키 기반 인증 시)
-  });
-  return res.ok;
 }
 
 function logoutAndRedirect() {
@@ -36,33 +24,17 @@ export async function api<T>(
 ): Promise<T> {
 
 
-  let res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
       ...(options.headers || {}),
     },
-    credentials: 'include',
   });
 
-  // ✅ 401 에러 시 자동 Refresh + 재시도
   if (res.status === 401) {
-    const refreshed = await tryRefreshToken();
-    if (refreshed) {
-      res = await fetch(`${API_BASE_URL}${path}`, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(options.headers || {}),
-        },
-        credentials: 'include',
-      });
-    }
-
-    if (res.status === 401) {
-      logoutAndRedirect();
-      return Promise.reject('Unauthorized');
-    }
+    logoutAndRedirect();
+    return Promise.reject('Unauthorized');
   }
 
   return handleResponse<T>(res);

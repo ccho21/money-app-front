@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/modules/auth/store/useAuthStore';
 
-const PUBLIC_ROUTES = ['/auth/signin', '/auth/signup'];
+const PUBLIC_ROUTES = ['/auth/signin'];
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

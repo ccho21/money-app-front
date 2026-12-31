@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import '@/app/globals.css';
 import { QueryProvider } from '@/providers/QueryProvider';
 import ClientShell from '@/modules/main/components/ClientShell';
-import { SocketProvider } from '@/providers/SocketProvider';
 import { Toaster } from '@/components/ui/sonner';
 
 const geistSans = Geist({
@@ -22,24 +21,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang='en' suppressHydrationWarning>
+    <html lang='ko' suppressHydrationWarning>
       <head>
-        <link rel='manifest' href='/manifest.json' />
         <meta name='theme-color' content='#ffffff' />
-        <link
-          rel='apple-touch-icon'
-          href='/apple-touch-icon.png'
-          sizes='180x180'
-        />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiase bg-background text-foreground dark:bg-background dark:text-foreground`}
       >
         <QueryProvider>
-          <SocketProvider>
-            <ClientShell>{children}</ClientShell>
-            <Toaster />
-          </SocketProvider>
+          <ClientShell>{children}</ClientShell>
+          <Toaster />
         </QueryProvider>
       </body>
     </html>

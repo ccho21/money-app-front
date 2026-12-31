@@ -58,7 +58,7 @@ describe('useAuthRedirectSync', () => {
 
   it('should call fetchUser and set loading false on success', async () => {
     (useAuthStore as unknown as jest.Mock).mockReturnValue({ user: null });
-    (usePathname as jest.Mock).mockReturnValue('/auth/signup');
+    (usePathname as jest.Mock).mockReturnValue('/auth/signin');
     (fetchUser as jest.Mock).mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useAuthRedirectSync());

@@ -1,47 +1,7 @@
 import { useAuthStore } from '@/modules/auth/store/useAuthStore';
-import { signinAPI, signupAPI, fetchUserAPI, signoutAPI } from '../api';
+import { fetchUserAPI } from '../api';
+import { signOut } from 'next-auth/react';
 import { QueryClient } from '@tanstack/react-query';
-
-export const signin = async (
-  email: string,
-  password: string,
-) => {
-  const { setUser, setLoading, setError } = useAuthStore.getState();
-
-  setLoading(true);
-  setError(null);
-  try {
-    const user = await signinAPI({ email, password });
-    setUser(user);
-    return true;
-  } catch {
-    setError('로그인 실패');
-    return false;
-  } finally {
-    setLoading(false);
-  }
-};
-
-export const signup = async (
-  email: string,
-  password: string,
-  timezone?: string
-) => {
-  const { setUser, setLoading, setError } = useAuthStore.getState();
-
-  setLoading(true);
-  setError(null);
-  try {
-    const user = await signupAPI({ email, password, timezone });
-    setUser(user);
-    return true;
-  } catch {
-    setError('회원가입 실패');
-    return false;
-  } finally {
-    setLoading(false);
-  }
-};
 
 export const fetchUser = async () => {
   const { setUser, setLoading, setError } = useAuthStore.getState();
@@ -61,7 +21,7 @@ export const fetchUser = async () => {
 export const signout = async (queryClient: QueryClient) => {
   const { setUser } = useAuthStore.getState();
   try {
-    await signoutAPI();
+    await signOut({ redirect: false });
 
     await queryClient.clear();
   } catch (err) {

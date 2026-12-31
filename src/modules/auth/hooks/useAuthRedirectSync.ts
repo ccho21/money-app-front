@@ -14,8 +14,7 @@ export default function useAuthRedirectSync() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const isPublicPath =
-      pathname === '/auth/signin' || pathname === '/auth/signup';
+    const isPublicPath = pathname === '/auth/signin';
 
     if (user && isPublicPath) {
       router.replace('/dashboard');
