@@ -138,6 +138,12 @@ describe('isAllowedEmail', () => {
 describe('what to show', () => {
   const scope = (p: Record<string, string> = {}) => readScope(Promise.resolve(p), '2026-12');
 
+  it('names a shop by one of its charges, never by text from the address', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect((await scope({ shop: id })).shop).toBe(id);
+    expect((await scope({ shop: 'TIM HORTONS' })).shop).toBeUndefined();
+  });
+
   it('opens the month last seen, unless the address names one', async () => {
     seen = undefined;
     expect((await scope()).month).toBe('2026-12');

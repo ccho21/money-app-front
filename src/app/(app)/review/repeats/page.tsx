@@ -1,5 +1,6 @@
+import { BackButton } from '@/components/BackButton';
 import { listAnsweredRepeats, listRefunds, listRepeats } from '@/server/data';
-import { Answered, BackButton, Refunds, Repeats } from './Repeats';
+import { Answered, Refunds, Repeats } from './Repeats';
 
 /** 중복 결제가 의심되는 거래에 답하고, 돌려받을 돈을 챙긴다. */
 export default async function RepeatsPage() {
@@ -11,7 +12,7 @@ export default async function RepeatsPage() {
   return (
     <div className='space-y-8'>
       <section className='space-y-3'>
-        <BackButton />
+        <BackButton fallback='/review' />
         <h1 className='text-lg font-semibold'>
           {repeats.length > 0
             ? `중복 결제가 의심되는 거래 ${repeats.length}건`

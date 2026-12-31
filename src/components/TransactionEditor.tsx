@@ -38,6 +38,7 @@ export function TransactionEditor({
   onDecide,
   onSaved,
   secondary,
+  about,
 }: {
   tx: Tx;
   categories: Category[];
@@ -50,6 +51,7 @@ export function TransactionEditor({
   onDecide?: (categoryId: string | null, options: { remember: boolean; all: boolean }) => void;
   onSaved?: () => void;
   secondary?: React.ReactNode;
+  about?: React.ReactNode; // 가게 이름과 금액 바로 아래에 보여줄 것
 }) {
   const [choice, setChoice] = useState(tx.excluded ? EXCLUDED : (tx.categoryId ?? ''));
   const [remember, setRemember] = useState(true);
@@ -180,6 +182,8 @@ export function TransactionEditor({
           </Button>
         </div>
       </div>
+
+      {about}
 
       {/* 가게마다 줄 수가 달라도 카테고리 버튼이 움직이지 않도록 두 줄 자리를 잡아 둔다. */}
       {instant && (

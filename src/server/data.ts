@@ -131,6 +131,22 @@ export async function spendingByCategory(scope: Scope) {
   }));
 }
 
+/** 한 가게에서 달마다 쓴 돈. 최근 달부터. 합계에서 뺀 거래는 넣지 않는다. */
+export async function spendingByMonth(merchantKey: string) {
+  const month = sql<string>`substr(${transactions.date}::text, 1, 7)`;
+  const rows = await getDb()
+    .select({
+      month,
+      cents: sql<string>`sum(${transactions.amountCents})`,
+      count: sql<string>`count(*)`,
+    })
+    .from(transactions)
+    .where(and(eq(transactions.merchantKey, merchantKey), eq(transactions.excluded, false)))
+    .groupBy(month)
+    .orderBy(desc(month));
+  return rows.map((r) => ({ month: r.month, cents: Number(r.cents), count: Number(r.count) }));
+}
+
 export async function countToReview(): Promise<number> {
   return getDb().$count(transactions, needsReview);
 }
@@ -169,11 +185,12 @@ const withMixed = <T extends { description: string }>(t: T) => ({
 export type Tx = Awaited<ReturnType<typeof listTransactions>>[number];
 
 export async function listTransactions(
-  scope: Scope & { categoryId?: string; q?: string }
+  scope: Scope & { categoryId?: string; merchantKey?: string; q?: string }
 ) {
   const where = inScope(scope);
   if (scope.categoryId === 'none') where.push(needsReview!);
   else if (scope.categoryId) where.push(eq(transactions.categoryId, scope.categoryId));
+  if (scope.merchantKey) where.push(eq(transactions.merchantKey, scope.merchantKey));
   if (scope.q) where.push(matches(scope.q));
   return newestFirst(and(...where));
 }

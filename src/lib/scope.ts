@@ -37,6 +37,7 @@ export async function readScope(searchParams: Search, latest: string | null) {
     when: (range ? { ...range } : { month }) as Record<string, string>, // 주소에 담을 값
     card: uuid(p.card),
     category: p.category === 'none' ? 'none' : uuid(p.category),
+    shop: uuid(p.shop), // 이 거래와 같은 가게만 본다. 주소에는 가게 이름 대신 거래 id를 담는다
     q,
     everyMonth: !!q && p.all === '1', // 검색할 때만 모든 달을 본다
     back: p.back === 'monthly' ? 'monthly' : undefined, // 한 달 살림에서 들어왔으면 그리로 돌아간다

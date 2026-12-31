@@ -1,8 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { ChevronLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useAction } from '@/components/useAction';
@@ -12,21 +10,6 @@ import { answerRepeat, type RepeatAnswer } from '@/server/actions';
 import type { listRefunds, listRepeats, Tx } from '@/server/data';
 
 type Row = Omit<Tx, 'mixed'>;
-
-/** 홈이나 확인 필요에서 들어온다. 보던 화면으로 돌아간다. */
-export function BackButton() {
-  const router = useRouter();
-  return (
-    <Button
-      variant='ghost'
-      className='-ml-3'
-      onClick={() => (window.history.length > 1 ? router.back() : router.push('/review'))}
-    >
-      <ChevronLeft aria-hidden />
-      뒤로
-    </Button>
-  );
-}
 
 function useAnswer() {
   const { pending, run } = useAction();

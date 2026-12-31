@@ -12,10 +12,12 @@ export function EditTransaction({
   tx,
   categories,
   sameShop,
+  about,
 }: {
   tx: Tx;
   categories: Category[];
   sameShop: number;
+  about: React.ReactNode;
 }) {
   const router = useRouter();
   const [memo, setMemo] = useState(tx.note ?? '');
@@ -38,6 +40,7 @@ export function EditTransaction({
         tx={tx}
         categories={categories}
         sameShop={sameShop}
+        about={about}
         memo={memo}
         onMemo={setMemo}
         onSaveMemo={() =>
