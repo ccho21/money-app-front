@@ -1,5 +1,5 @@
 import {
-  CircleHelp, Fuel, GraduationCap, Home, Pill, Plane, Plug, ShoppingCart, Tag, Utensils, Wifi,
+  CircleHelp, Fuel, Gift, GraduationCap, Home, Pill, Plane, Plug, ShoppingCart, Tag, Utensils, Wifi,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -7,6 +7,7 @@ const icons: Record<string, LucideIcon> = {
   cart: ShoppingCart,
   circleHelp: CircleHelp,
   fuel: Fuel,
+  gift: Gift,
   graduationCap: GraduationCap,
   home: Home,
   pill: Pill,

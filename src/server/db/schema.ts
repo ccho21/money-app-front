@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 // 가족 공용 가계부: 허용된 사용자는 모두 같은 카드, 카테고리, 거래를 본다.
+// 모든 테이블에 enableRLS()를 붙인다. 앱은 DB 소유자로 접속해 영향이 없고, Supabase Data API로는 읽을 수 없다.
 
 export const accountType = pgEnum('account_type', ['CASH', 'BANK', 'CARD']);
 export const categoryType = pgEnum('category_type', ['income', 'expense']);
@@ -30,7 +31,7 @@ export const users = pgTable('users', {
   name: text('name'),
   timezone: text('timezone').notNull().default('America/Toronto'),
   createdAt,
-});
+}).enableRLS();
 
 export const accounts = pgTable('accounts', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -39,7 +40,7 @@ export const accounts = pgTable('accounts', {
   color: text('color'),
   description: text('description'),
   createdAt,
-});
+}).enableRLS();
 
 export const categories = pgTable('categories', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -50,7 +51,7 @@ export const categories = pgTable('categories', {
   color: text('color'),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt,
-});
+}).enableRLS();
 
 export const transactions = pgTable(
   'transactions',
@@ -83,7 +84,7 @@ export const transactions = pgTable(
     index('transactions_category_idx').on(t.categoryId),
     index('transactions_merchant_idx').on(t.merchantKey),
   ]
-);
+).enableRLS();
 
 /** 한 번 고친 가맹점을 다음부터 자동으로 분류하는 규칙 */
 export const merchantRules = pgTable('merchant_rules', {
@@ -93,4 +94,4 @@ export const merchantRules = pgTable('merchant_rules', {
   }),
   excluded: boolean('excluded').notNull().default(false),
   createdAt,
-});
+}).enableRLS();
