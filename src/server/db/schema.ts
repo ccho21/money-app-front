@@ -72,7 +72,7 @@ export const transactions = pgTable(
       onDelete: 'set null',
     }),
     description: text('description').notNull(), // 카드 내역에 찍힌 그대로
-    merchantKey: text('merchant_key').notNull(), // 지점 번호 등을 뗀 가맹점 이름
+    merchantKey: text('merchant_key').notNull(), // 가게 이름. description과 shop_joins로 다시 계산할 수 있다
     note: text('note'),
     excluded: boolean('excluded').notNull().default(false), // 합계에서 제외 (카드 대금 납부 등)
     reviewed: boolean('reviewed').notNull().default(false), // 사람이 직접 분류함
@@ -113,6 +113,16 @@ export const monthlyItems = pgTable(
   },
   (t) => [index('monthly_items_month_idx').on(t.month)]
 ).enableRLS();
+
+/** 사람이 합친 가게. 이름에 words의 단어가 모두 있으면 name으로 본다. 계산은 lib/shops.ts가 한다. */
+export const shopJoins = pgTable('shop_joins', {
+  words: text('words').primaryKey(),
+  name: text('name').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  createdAt,
+}).enableRLS();
 
 /** 한 번 고친 가맹점을 다음부터 자동으로 분류하는 규칙 */
 export const merchantRules = pgTable('merchant_rules', {

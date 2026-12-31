@@ -2,6 +2,7 @@ import 'server-only';
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   exists,
@@ -26,8 +27,18 @@ import { isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { parseCents } from '@/lib/money';
 import type { Period } from '@/lib/month';
 import { CYCLE, findRepeats } from '@/lib/repeats';
+import { joinableWords, planJoin, readJoin, shopName } from '@/lib/shops';
 import { getDb } from './db';
-import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
+import {
+  accounts,
+  categories,
+  merchantRules,
+  monthlyItems,
+  shopJoins,
+  transactions,
+} from './db/schema';
+
+type Reader = Pick<ReturnType<typeof getDb>, 'select'>; // DB나 트랜잭션
 
 export interface Scope {
   period?: Period; // 없으면 모든 날짜
@@ -146,6 +157,62 @@ export async function spendingByMonth(merchantKey: string) {
     .orderBy(desc(month));
   return rows.map((r) => ({ month: r.month, cents: Number(r.cents), count: Number(r.count) }));
 }
+
+/** 사람이 합친 가게 */
+export const listJoins = (db: Reader = getDb()) =>
+  db
+    .select({ words: shopJoins.words, name: shopJoins.name })
+    .from(shopJoins)
+    .orderBy(asc(shopJoins.name), asc(shopJoins.words));
+
+const listBankNames = (db: Reader) =>
+  db
+    .select({ description: transactions.description, count: count() })
+    .from(transactions)
+    .groupBy(transactions.description);
+
+/** 합칠 가게를 고르는 목록. id는 그 가게의 거래 하나다. 주소에 가게 이름을 담지 않으려고 쓴다. */
+export const listShops = () =>
+  getDb()
+    .select({
+      name: transactions.merchantKey,
+      id: sql<string>`min(${transactions.id}::text)`,
+      count: count(),
+    })
+    .from(transactions)
+    .groupBy(transactions.merchantKey)
+    .orderBy(asc(transactions.merchantKey));
+
+/** 이 거래의 이름에 있는 단어와, 그 단어로 합치면 함께 묶일 다른 거래 수 */
+export async function listJoinWords(tx: { description: string }) {
+  const [names, joins] = await Promise.all([listBankNames(getDb()), listJoins()]);
+  return joinableWords(tx.description, names, joins);
+}
+
+/** 고른 단어로(또는 고른 가게와) 합치면 어떻게 되는지. 화면과 저장이 같은 계산을 쓴다. */
+export async function previewJoin(
+  { id, picked, to }: { id: string; picked: number[]; to?: string },
+  db: Reader = getDb()
+) {
+  const charge = async (id: string) =>
+    (
+      await db
+        .select({ description: transactions.description, shop: transactions.merchantKey })
+        .from(transactions)
+        .where(eq(transactions.id, id))
+    ).at(0);
+  const tx = await charge(id);
+  const target = to && (await charge(to));
+  if (!tx || (to && !target)) return null;
+  const join = readJoin(tx.description, picked, target ? target.shop : undefined);
+  if (!join) return null;
+  const { merchantKey, categoryId, excluded } = merchantRules;
+  const rules = await db.select({ merchantKey, categoryId, excluded }).from(merchantRules);
+  return planJoin(join, await listBankNames(db), await listJoins(db), rules);
+}
+
+export const listByBankName = (descriptions: string[]) =>
+  newestFirst(inArray(transactions.description, descriptions));
 
 export async function countToReview(): Promise<number> {
   return getDb().$count(transactions, needsReview);
@@ -317,7 +384,7 @@ export async function getTransaction(id: string) {
 /** 한 번에 바꿀 수 있는 같은 가게의 다른 거래. 선물과 합계에서 뺀 거래는 넣지 않는다. */
 export async function listSameShop(
   tx: { id: string; merchantKey: string; description: string },
-  db: Pick<ReturnType<typeof getDb>, 'select'> = getDb()
+  db: Reader = getDb()
 ) {
   if (isMixedMerchant(tx.description)) return [];
   const rows = await db
@@ -365,13 +432,19 @@ export const itemColumns = {
   payday: monthlyItems.payday,
 };
 
-export const listRules = () =>
-  getDb()
-    .select({
-      merchantKey: merchantRules.merchantKey,
-      excluded: merchantRules.excluded,
-      category: categories.name,
-    })
-    .from(merchantRules)
-    .leftJoin(categories, eq(categories.id, merchantRules.categoryId))
-    .orderBy(asc(merchantRules.merchantKey));
+/** 자동 분류 규칙. 합친 가게에 가려진 옛 이름의 규칙은 되돌릴 때 다시 쓰려고 남겨두고, 보여주지 않는다. */
+export async function listRules() {
+  const [rules, joins] = await Promise.all([
+    getDb()
+      .select({
+        merchantKey: merchantRules.merchantKey,
+        excluded: merchantRules.excluded,
+        category: categories.name,
+      })
+      .from(merchantRules)
+      .leftJoin(categories, eq(categories.id, merchantRules.categoryId))
+      .orderBy(asc(merchantRules.merchantKey)),
+    listJoins(),
+  ]);
+  return rules.filter((r) => shopName(r.merchantKey, joins) === r.merchantKey);
+}

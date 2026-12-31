@@ -1,16 +1,47 @@
 import Link from 'next/link';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Combine } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { formatCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { spendingByMonth, type Tx } from '@/server/data';
+import { listJoinWords, spendingByMonth, type Tx } from '@/server/data';
 
 const SHOWN = 4;
 
-/** 이 거래와 같은 가게에서 달마다 쓴 돈. 지점이 달라도 한 가게로 더한다. 비교할 거래가 없으면 보이지 않는다. */
-export async function ShopMonths({ tx }: { tx: Pick<Tx, 'id' | 'date' | 'merchantKey'> }) {
-  const months = await spendingByMonth(tx.merchantKey);
+type Shown = Pick<Tx, 'id' | 'date' | 'description' | 'merchantKey'>;
+
+/** 이 거래와 같은 가게에서 달마다 쓴 돈. 비교할 거래가 없으면 합치는 버튼만 보여준다. */
+export async function ShopMonths({ tx }: { tx: Shown }) {
+  const [months, words] = await Promise.all([
+    spendingByMonth(tx.merchantKey),
+    listJoinWords(tx),
+  ]);
   const count = months.reduce((n, m) => n + m.count, 0);
-  if (count < 2) return null;
+
+  // 이름이 비슷한 다른 가게. 누르면 무엇이 합쳐지는지 먼저 보여준다.
+  const joins = (
+    <div className='flex flex-wrap items-center gap-2'>
+      {words
+        .filter((w) => w.others > 0)
+        .map((w) => (
+          <Button key={w.index} asChild size='sm' variant='outline' className='rounded-full'>
+            <Link
+              href={`/transactions/${tx.id}/shop?w=${w.index}`}
+              aria-label={`${w.word}가 들어간 다른 거래 ${w.others}건과 합치기`}
+            >
+              {w.word}
+              <span className='text-muted-foreground tabular-nums'>+{w.others}</span>
+            </Link>
+          </Button>
+        ))}
+      <Button asChild size='sm' variant='outline' className='rounded-full'>
+        <Link href={`/transactions/${tx.id}/shop`} aria-label='다른 가게와 합치기'>
+          <Combine aria-hidden />
+          합치기
+        </Link>
+      </Button>
+    </div>
+  );
+  if (count < 2) return joins;
 
   const max = Math.max(1, ...months.map((m) => m.cents));
   const oneYear = months.at(0)?.month.slice(0, 4) === months.at(-1)?.month.slice(0, 4);
@@ -59,6 +90,7 @@ export async function ShopMonths({ tx }: { tx: Pick<Tx, 'id' | 'date' | 'merchan
           <ul>{rows.slice(SHOWN)}</ul>
         </details>
       )}
+      <div className='mt-1 border-t py-2'>{joins}</div>
     </section>
   );
 }

@@ -5,16 +5,12 @@ import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { changeItem, type ItemRow } from '@/lib/household';
-import {
-  guessCategoryKey,
-  isManualCategory,
-  isMixedMerchant,
-  merchantKey,
-} from '@/lib/import/merchant';
+import { guessCategoryKey, isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { importKeys } from '@/lib/import/statement';
 import { isMonth } from '@/lib/month';
+import { shopOf } from '@/lib/shops';
 import { getCurrentUser } from './auth';
-import { itemColumns, listClues, listSameShop } from './data';
+import { itemColumns, listClues, listJoins, listSameShop, previewJoin } from './data';
 import { getDb } from './db';
 import {
   accounts,
@@ -22,6 +18,7 @@ import {
   merchantRules,
   monthlyItems,
   repeatAnswer,
+  shopJoins,
   transactions,
 } from './db/schema';
 
@@ -74,9 +71,10 @@ export async function importStatement(
       )
     );
 
+    const joins = await listJoins(tx);
     const keys = importKeys(card, rows);
     const values = rows.map((r, i) => {
-      const merchant = merchantKey(r.description);
+      const merchant = shopOf(r.description, joins);
       const rule = isMixedMerchant(r.description) ? undefined : rules.get(merchant);
       const guess = guessCategoryKey(r.description);
       const excluded = r.isPayment || (rule?.excluded ?? false);
@@ -513,6 +511,84 @@ export async function restoreItem(input: z.input<typeof restoreSchema>): Promise
 export async function deleteRule(key: string): Promise<Result> {
   await requireUser();
   await getDb().delete(merchantRules).where(eq(merchantRules.merchantKey, String(key)));
+  refresh();
+  return { ok: true };
+}
+
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
+
+/** 합친 가게가 바뀌면 거래에 저장된 가게 이름을 다시 계산한다. 금액, 카테고리, 메모는 그대로 둔다. */
+async function renameShops(tx: Tx) {
+  const joins = await listJoins(tx);
+  const { description, merchantKey } = transactions;
+  const stored = await tx.selectDistinct({ description, merchantKey }).from(transactions);
+  const moved = stored
+    .map((s) => ({ ...s, shop: shopOf(s.description, joins) }))
+    .filter((s) => s.shop !== s.merchantKey);
+  for (const [shop, names] of Map.groupBy(moved, (s) => s.shop)) {
+    await tx
+      .update(transactions)
+      .set({ merchantKey: shop })
+      .where(inArray(description, names.map((n) => n.description)));
+  }
+}
+
+const joinSchema = z.object({
+  id: z.uuid(),
+  picked: z.array(z.number().int().min(0).max(100)).max(100), // 이름에서 고른 단어의 번호
+  to: z.uuid().optional(), // 이미 있는 가게와 합칠 때, 그 가게의 거래 하나
+});
+type Joined = Result<{ words: string; name: string; count: number }>;
+
+/** 이름이 다르게 찍힌 가게를 한 가게로 합친다. 다음에 올리는 CSV에도 적용된다. */
+export async function joinShops(input: z.input<typeof joinSchema>): Promise<Joined> {
+  const user = await requireUser();
+  const parsed = joinSchema.safeParse(input);
+  if (!parsed.success) return fail('합칠 가게를 찾을 수 없어요.');
+
+  const result = await getDb().transaction(async (tx): Promise<Joined> => {
+    const plan = await previewJoin(parsed.data, tx);
+    if (!plan || plan.shops.length < 2) return fail('합칠 가게를 찾을 수 없어요.');
+    if (plan.taken) return fail('이미 다르게 합친 이름이에요. 설정에서 먼저 되돌려 주세요.');
+    const { words, name } = plan.join;
+    await tx.insert(shopJoins).values({ words, name, createdBy: user.id });
+    if (plan.rule) {
+      const { categoryId, excluded } = plan.rule;
+      await tx
+        .insert(merchantRules)
+        .values({ merchantKey: name, categoryId, excluded })
+        .onConflictDoNothing();
+    }
+    await renameShops(tx);
+    return { ok: true, words, name, count: plan.count };
+  });
+  if (result.ok) refresh();
+  return result;
+}
+
+/** 합친 가게를 되돌린다. 합치면서 만든 자동 분류 규칙도, 그 이름의 거래가 남지 않으면 지운다. */
+export async function splitShops(words: string): Promise<Result> {
+  await requireUser();
+  await getDb().transaction(async (tx) => {
+    const same = eq(shopJoins.words, String(words));
+    // 한 트랜잭션에서 저장한 줄은 created_at이 같다.
+    const [made] = await tx
+      .select({ name: merchantRules.merchantKey })
+      .from(merchantRules)
+      .innerJoin(
+        shopJoins,
+        and(
+          eq(shopJoins.name, merchantRules.merchantKey),
+          eq(shopJoins.createdAt, merchantRules.createdAt)
+        )
+      )
+      .where(same);
+    await tx.delete(shopJoins).where(same);
+    await renameShops(tx);
+    if (made && (await tx.$count(transactions, eq(transactions.merchantKey, made.name))) === 0) {
+      await tx.delete(merchantRules).where(eq(merchantRules.merchantKey, made.name));
+    }
+  });
   refresh();
   return { ok: true };
 }

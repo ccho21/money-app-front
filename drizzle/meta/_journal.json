@@ -71,6 +71,13 @@
       "when": 1798733613638,
       "tag": "0009_repeat-answers",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798744401098,
+      "tag": "0010_shop-joins",
+      "breakpoints": true
     }
   ]
 }

@@ -1,13 +1,20 @@
 const PROCESSOR = /^(SQ|TST|SP|PAYPAL|PP)\s*\*\s*/;
 const CITY_PROVINCE =
-  /\s+(TORONTO|NORTH YORK|MARKHAM|VAUGHAN|MISSISSAUGA|SCARBOROUGH|THORNHILL|RICHMOND HILL)?\s*(ON|QC|BC|AB)?\s*$/;
+  /\s+(TORONTO|NORTH YORK|MARKHAM|VAUGHAN|MISSISSAUGA|SCARBOROUGH|THORNHILL|RICHMOND HILL)?[\s,]*(ON|QC|BC|AB)?[\s,.-]*$/;
+// 교통카드 이름 뒤에는 탈 때마다 다른 글자가 붙는다: "PRESTO APPL/X1Y2Z3"
+const PRESTO = /^PRESTO\s+(APPL|FARE)\/.*$/;
 
-/** "TIM HORTONS #1180 TORONTO ON" → "TIM HORTONS". 지점이 달라도 같은 가맹점으로 묶는다. */
+/**
+ * "TIM HORTONS #1180 TORONTO ON" → "TIM HORTONS". 지점이 달라도 같은 가맹점으로 묶는다.
+ * 규칙을 바꾸면 이미 저장한 거래와 자동 분류 규칙의 이름도 옮긴다.
+ */
 export function merchantKey(description: string): string {
   const name = description.toUpperCase().replace(PROCESSOR, '').trim();
   const key = name
+    .replace(PRESTO, 'PRESTO')
     .replace(/[#*\d].*$/, '')
     .replace(CITY_PROVINCE, '')
+    .replace(/\s*[,-][\s,.-]*$/, '')
     .trim();
   return key.length > 2 ? key : name;
 }

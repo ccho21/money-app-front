@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 import { signOut } from 'next-auth/react';
+import { Undo2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAction } from '@/components/useAction';
-import { deleteCategory, deleteRule, saveCategory } from '@/server/actions';
+import type { Join } from '@/lib/shops';
+import { deleteCategory, deleteRule, saveCategory, splitShops } from '@/server/actions';
 import type { Category } from '@/server/data';
 
 export function CategoryList({ categories }: { categories: Category[] }) {
@@ -92,6 +95,38 @@ export function CategoryList({ categories }: { categories: Category[] }) {
           추가
         </Button>
       </form>
+    </section>
+  );
+}
+
+/** 사람이 합친 가게. 되돌리면 은행이 준 이름대로 다시 나뉜다. */
+export function JoinList({ joins }: { joins: Join[] }) {
+  const { pending, run } = useAction();
+  if (joins.length === 0) return null;
+  return (
+    <section className='space-y-3'>
+      <h2 className='font-semibold'>합친 가게</h2>
+      <ul>
+        {joins.map((j) => (
+          <li key={j.words} className='flex items-center justify-between gap-3 border-b py-1'>
+            <span className='min-w-0 text-sm'>
+              {j.name}
+              <span className='text-muted-foreground block'>
+                이름에 {j.words.replaceAll(' ', ', ')} 포함
+              </span>
+            </span>
+            <Button
+              size='icon'
+              variant='ghost'
+              disabled={pending}
+              aria-label={`${j.name} 합치기 되돌리기`}
+              onClick={() => run(() => splitShops(j.words), () => toast.success('되돌렸어요.'))}
+            >
+              <Undo2 aria-hidden />
+            </Button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
