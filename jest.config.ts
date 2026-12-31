@@ -12,16 +12,7 @@ const config: Config = {
   testEnvironment: 'jsdom',
   // Add more setup options before each test is run
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
-  moduleNameMapper: {
-    '^@/(.*)$': '<rootDir>/src/$1',
-    '^@app/(.*)$': '<rootDir>/src/app/$1',
-    '^@components/(.*)$': '<rootDir>/src/components/$1',
-    '^@modules/(.*)$': '<rootDir>/src/modules/$1',
-    '^@features/(.*)$': '<rootDir>/src/features/$1',
-    '^@shared/(.*)$': '<rootDir>/src/modules/shared/$1',
-    '^@stores/(.*)$': '<rootDir>/src/modules/shared/stores/$1',
-    '^@lib/(.*)$': '<rootDir>/src/modules/shared/lib/$1',
-  },
+  moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
 };
 
 // createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async

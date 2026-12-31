@@ -20,23 +20,13 @@
       }
     ],
     "paths": {
-      "@/*": ["src/*"],
-      "@app/*": ["src/app/*"],
-      "@components/*": ["src/components/*"],
-      "@modules/*": ["src/modules/*"],
-      "@features/*": ["src/features/*"],
-      "@shared/*": ["src/modules/shared/*"],
-      "@stores/*": ["src/modules/shared/stores/*"],
-      "@lib/*": ["src/modules/shared/lib/*"]
+      "@/*": ["src/*"]
     }
   },
   "include": [
-    "types/**/*.d.ts",
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
-    "cypress/**/*.ts",
-    "cypress/**/*.d.ts",
     ".next/types/**/*.ts"
   ],
   "exclude": ["node_modules"]

@@ -1,13 +1,8 @@
 import type { NextConfig } from 'next';
-import withBundleAnalyzer from '@next/bundle-analyzer';
-
-const withAnalyzer = withBundleAnalyzer({
-  enabled: process.env.ANALYZE === 'true',
-});
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  reactStrictMode: true,
+  experimental: { serverActions: { bodySizeLimit: '3mb' } }, // 1년치 거래도 한 번에 저장
 };
 
-export default withAnalyzer(nextConfig);
+export default nextConfig;

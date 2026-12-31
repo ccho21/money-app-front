@@ -43,6 +43,7 @@ export const accounts = pgTable('accounts', {
 
 export const categories = pgTable('categories', {
   id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').unique(), // 기본 카테고리의 고정 이름표. 직접 만든 카테고리는 null
   name: text('name').notNull().unique(),
   type: categoryType('type').notNull(),
   icon: text('icon').notNull(),
@@ -65,9 +66,12 @@ export const transactions = pgTable(
     categoryId: uuid('category_id').references(() => categories.id, {
       onDelete: 'set null',
     }),
-    description: text('description').notNull(), // 가맹점 이름
+    description: text('description').notNull(), // 카드 내역에 찍힌 그대로
+    merchantKey: text('merchant_key').notNull(), // 지점 번호 등을 뗀 가맹점 이름
     note: text('note'),
     excluded: boolean('excluded').notNull().default(false), // 합계에서 제외 (카드 대금 납부 등)
+    reviewed: boolean('reviewed').notNull().default(false), // 사람이 직접 분류함
+    importKey: text('import_key').unique(), // 같은 거래를 두 번 저장하지 않기 위한 값
     createdBy: uuid('created_by').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -77,5 +81,16 @@ export const transactions = pgTable(
     index('transactions_date_idx').on(t.date),
     index('transactions_account_idx').on(t.accountId),
     index('transactions_category_idx').on(t.categoryId),
+    index('transactions_merchant_idx').on(t.merchantKey),
   ]
 );
+
+/** 한 번 고친 가맹점을 다음부터 자동으로 분류하는 규칙 */
+export const merchantRules = pgTable('merchant_rules', {
+  merchantKey: text('merchant_key').primaryKey(),
+  categoryId: uuid('category_id').references(() => categories.id, {
+    onDelete: 'cascade',
+  }),
+  excluded: boolean('excluded').notNull().default(false),
+  createdAt,
+});

@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { eq } from 'drizzle-orm';
 import { getServerSession, type NextAuthOptions } from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
@@ -32,7 +33,7 @@ export const authOptions: NextAuthOptions = {
 };
 
 /** 로그인한 가족 사용자. 없거나 허용 목록에서 빠졌으면 null. */
-export async function getCurrentUser() {
+export const getCurrentUser = cache(async () => {
   const session = await getServerSession(authOptions);
   const email = session?.user?.email;
   if (!email || !isAllowedEmail(email)) return null;
@@ -42,4 +43,4 @@ export async function getCurrentUser() {
     .from(users)
     .where(eq(users.email, email.trim().toLowerCase()));
   return user ?? null;
-}
+});

@@ -15,6 +15,20 @@
       "when": 1798684600161,
       "tag": "0001_default-categories",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798685234168,
+      "tag": "0002_import-and-rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798685234774,
+      "tag": "0003_category-keys",
+      "breakpoints": true
     }
   ]
 }
