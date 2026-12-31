@@ -34,7 +34,7 @@ export function BottomNav({ toReview }: { toReview: number }) {
                 <span
                   className={cn(
                     'relative',
-                    main && 'bg-primary text-primary-foreground rounded-full px-3 py-1'
+                    main && 'bg-primary text-primary-foreground -my-1 rounded-full px-3 py-1'
                   )}
                 >
                   <Icon className='size-5' aria-hidden />

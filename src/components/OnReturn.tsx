@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { repaint } from '@/components/Repaint';
 
 const A_WHILE = 60_000;
 
@@ -41,6 +42,7 @@ export function OnReturn({ lock }: { lock: boolean }) {
       if (long && lock && (await isLocked(true))) return toLock();
       left = 0;
       document.body.style.visibility = '';
+      repaint();
       if (long) router.refresh();
     };
     const onChange = () => (document.hidden ? leave() : void comeBack());

@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  viewportFit: 'cover', // 이게 있어야 아이폰이 시계와 홈 막대의 높이(safe-area-inset)를 알려준다.
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#ffffff' },
     { media: '(prefers-color-scheme: dark)', color: '#09090b' },
@@ -24,7 +25,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang='ko'>
       <body className={`${geistSans.variable} font-sans`}>
         {children}
-        <Toaster position='top-center' />
+        <Toaster
+          position='top-center'
+          mobileOffset={{ top: 'calc(1rem + env(safe-area-inset-top))' }}
+        />
       </body>
     </html>
   );
