@@ -12,7 +12,10 @@ export function getDb(): Db {
   if (!globalForDb.db) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL is not set');
-    globalForDb.db = drizzle(new Pool({ connectionString, max: 5 }), { schema });
+    const pool = new Pool({ connectionString, max: 5 });
+    // 쉬던 연결이 끊겨도 서버가 멈추지 않게 한다. 다음 조회 때 새로 연결한다.
+    pool.on('error', (e) => console.error('DB connection dropped:', e.message));
+    globalForDb.db = drizzle(pool, { schema });
   }
   return globalForDb.db;
 }
