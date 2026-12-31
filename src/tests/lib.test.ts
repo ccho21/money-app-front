@@ -7,6 +7,7 @@ import {
   webSearchUrl,
 } from '@/lib/import/merchant';
 import { comparison } from '@/lib/compare';
+import { household, percent } from '@/lib/household';
 import { formatCents, parseCents } from '@/lib/money';
 import { currentMonth, isMonth, monthRange, shiftMonth, weekday } from '@/lib/month';
 import { readScope } from '@/lib/scope';
@@ -141,5 +142,21 @@ describe('comparing with the month before', () => {
     expect(names('2026-08')).toEqual([]);
     expect(names('2026-11')).toEqual([]);
     expect(comparison('2026-11', [card(null, null)])).toEqual({ through: undefined, partial: [] });
+  });
+});
+
+describe('monthly household', () => {
+  it('takes card and other spending from what came in', () => {
+    const items = [
+      { type: 'income' as const, cents: 400000 },
+      { type: 'income' as const, cents: 400000 },
+      { type: 'expense' as const, cents: 290000 },
+    ];
+    expect(household(items, 320000)).toEqual({
+      income: 800000, other: 290000, spent: 610000, left: 190000,
+    });
+    expect(household([], 320000)).toEqual({ income: 0, other: 0, spent: 320000, left: -320000 });
+    expect(percent(190000, 800000)).toBe(24);
+    expect(percent(100, 0)).toBeNull();
   });
 });

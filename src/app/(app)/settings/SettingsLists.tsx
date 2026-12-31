@@ -1,27 +1,12 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { signOut } from 'next-auth/react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { deleteCategory, deleteRule, saveCategory, type Result } from '@/server/actions';
+import { useAction } from '@/components/useAction';
+import { deleteCategory, deleteRule, saveCategory } from '@/server/actions';
 import type { Category } from '@/server/data';
-
-function useAction() {
-  const [pending, start] = useTransition();
-  const run = (action: () => Promise<Result>, onDone?: () => void) =>
-    start(async () => {
-      try {
-        const result = await action();
-        if (result.ok) onDone?.();
-        else toast.error(result.message);
-      } catch {
-        toast.error('저장하지 못했어요. 다시 시도해 주세요.');
-      }
-    });
-  return { pending, run };
-}
 
 export function CategoryList({ categories }: { categories: Category[] }) {
   const [editing, setEditing] = useState<{ id: string; name: string; confirm?: boolean } | null>(null);

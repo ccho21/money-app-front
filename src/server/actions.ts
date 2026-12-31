@@ -10,10 +10,11 @@ import {
   merchantKey,
 } from '@/lib/import/merchant';
 import { importKeys } from '@/lib/import/statement';
+import { isMonth } from '@/lib/month';
 import { getCurrentUser } from './auth';
-import { listClues, listSameShop } from './data';
+import { listClues, listItemsToCopy, listSameShop } from './data';
 import { getDb } from './db';
-import { accounts, categories, merchantRules, transactions } from './db/schema';
+import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
@@ -328,6 +329,76 @@ export async function deleteCategory(id: string): Promise<Result> {
       .where(eq(transactions.categoryId, id));
     await tx.delete(categories).where(eq(categories.id, id));
   });
+  refresh();
+  return { ok: true };
+}
+
+/** "줄일 수 있는 지출"에 넣거나 뺀다. */
+export async function setReducible(input: { id: string; reducible: boolean }): Promise<Result> {
+  await requireUser();
+  const parsed = z.object({ id: z.uuid(), reducible: z.boolean() }).safeParse(input);
+  if (!parsed.success) return fail('카테고리를 찾을 수 없어요.');
+  const { id, reducible } = parsed.data;
+  await getDb().update(categories).set({ reducible }).where(eq(categories.id, id));
+  refresh();
+  return { ok: true };
+}
+
+const monthSchema = z.string().refine(isMonth);
+
+const itemSchema = z.object({
+  id: z.uuid().optional(), // 있으면 고치고, 없으면 새로 적는다
+  month: monthSchema,
+  type: z.enum(['income', 'expense']),
+  name: z.string().trim().min(1).max(30),
+  cents: z.number().int().positive().max(100_000_000),
+});
+
+export async function saveItem(input: z.input<typeof itemSchema>): Promise<Result> {
+  const user = await requireUser();
+  const parsed = itemSchema.safeParse(input);
+  if (!parsed.success) return fail('이름과 0보다 큰 금액을 적어주세요.');
+  const { id, month, type, name, cents: amountCents } = parsed.data;
+  const db = getDb();
+  if (id) {
+    const saved = await db
+      .update(monthlyItems)
+      .set({ name, amountCents })
+      .where(eq(monthlyItems.id, id))
+      .returning({ id: monthlyItems.id });
+    if (saved.length === 0) return fail('이미 지운 항목이에요.');
+  } else {
+    await db.insert(monthlyItems).values({ month, type, name, amountCents, createdBy: user.id });
+  }
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteItem(id: string): Promise<Result> {
+  await requireUser();
+  if (!z.uuid().safeParse(id).success) return fail('항목을 찾을 수 없어요.');
+  await getDb().delete(monthlyItems).where(eq(monthlyItems.id, id));
+  refresh();
+  return { ok: true };
+}
+
+/** 앞서 적은 달에서 이 달에 없는 항목을 가져온다. 이미 적은 항목은 건드리지 않는다. */
+export async function copyItems(month: string): Promise<Result> {
+  const user = await requireUser();
+  if (!monthSchema.safeParse(month).success) return fail('달을 확인해 주세요.');
+  const { items } = await listItemsToCopy(month);
+  if (items.length === 0) return fail('가져올 항목이 없어요.');
+  await getDb()
+    .insert(monthlyItems)
+    .values(
+      items.map(({ type, name, cents }) => ({
+        month,
+        type,
+        name,
+        amountCents: cents,
+        createdBy: user.id,
+      }))
+    );
   refresh();
   return { ok: true };
 }

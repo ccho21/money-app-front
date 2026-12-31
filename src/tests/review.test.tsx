@@ -14,8 +14,8 @@ const undo = jest.mocked(undoSave);
 const note = jest.mocked(saveNote);
 
 const categories: Category[] = [
-  { id: 'shop', key: 'shopping', name: '쇼핑', icon: 'tag' },
-  { id: 'gift', key: 'gift', name: '선물', icon: 'gift' },
+  { id: 'shop', key: 'shopping', name: '쇼핑', icon: 'tag', reducible: false },
+  { id: 'gift', key: 'gift', name: '선물', icon: 'gift', reducible: false },
 ];
 const tx = (id: string, merchantKey: string, mixed = false): Tx => ({
   id, merchantKey, mixed, description: `${merchantKey} #${id}`, date: '2026-12-01', cents: 1000,

@@ -50,6 +50,7 @@ export const categories = pgTable('categories', {
   icon: text('icon').notNull(),
   color: text('color'),
   sortOrder: integer('sort_order').notNull().default(0),
+  reducible: boolean('reducible').notNull().default(false), // "줄일 수 있는 지출"로 모아 본다
   createdAt,
 }).enableRLS();
 
@@ -84,6 +85,23 @@ export const transactions = pgTable(
     index('transactions_category_idx').on(t.categoryId),
     index('transactions_merchant_idx').on(t.merchantKey),
   ]
+).enableRLS();
+
+/** 한 달 살림: 월급과 카드 밖 지출. 카드 거래와 섞이지 않게 따로 두고, 달마다 적는다. */
+export const monthlyItems = pgTable(
+  'monthly_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    month: text('month').notNull(), // YYYY-MM
+    type: categoryType('type').notNull(), // income = 번 돈, expense = 카드 밖 지출
+    name: text('name').notNull(),
+    amountCents: integer('amount_cents').notNull(), // 번 돈도 지출도 양수
+    createdBy: uuid('created_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt,
+  },
+  (t) => [index('monthly_items_month_idx').on(t.month)]
 ).enableRLS();
 
 /** 한 번 고친 가맹점을 다음부터 자동으로 분류하는 규칙 */

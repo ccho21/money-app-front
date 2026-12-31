@@ -21,7 +21,7 @@ npm run dev
 
 - `src/lib/import`: CSV 읽기(`statement.ts`), 가맹점 이름 정리와 자동 분류(`merchant.ts`)
 - `src/server`: 로그인, DB, 조회(`data.ts`), 저장(`actions.ts`)
-- `src/app/(app)`: 홈, 확인 필요, CSV 올리기, 내역, 설정
+- `src/app/(app)`: 홈, 한 달 살림, 확인 필요, CSV 올리기, 내역, 설정
 - `drizzle`: DB 마이그레이션. `schema.ts`를 고친 뒤 `npm run db:generate`로 만든다.
 
 금액은 센트 단위 정수로 저장한다. 지출은 양수, 환불은 음수다.

@@ -43,6 +43,13 @@
       "when": 1798692927286,
       "tag": "0005_gift-category",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798724799596,
+      "tag": "0006_monthly-items",
+      "breakpoints": true
     }
   ]
 }

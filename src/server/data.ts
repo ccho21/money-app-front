@@ -22,7 +22,7 @@ import { isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { parseCents } from '@/lib/money';
 import { monthRange } from '@/lib/month';
 import { getDb } from './db';
-import { accounts, categories, merchantRules, transactions } from './db/schema';
+import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
 
 export interface Scope {
   month: string;
@@ -102,6 +102,7 @@ export const listCategories = () =>
       key: categories.key,
       name: categories.name,
       icon: categories.icon,
+      reducible: categories.reducible,
     })
     .from(categories)
     .orderBy(asc(categories.sortOrder), asc(categories.name));
@@ -232,6 +233,35 @@ export async function listSameShop(
   return rows
     .filter((r) => !isManualCategory(r.categoryKey))
     .map(({ id, categoryId, reviewed }) => ({ id, categoryId, reviewed }));
+}
+
+/** 한 달 살림에 적은 월급과 카드 밖 지출 */
+export const listItems = (month: string) =>
+  getDb()
+    .select({
+      id: monthlyItems.id,
+      type: monthlyItems.type,
+      name: monthlyItems.name,
+      cents: monthlyItems.amountCents,
+    })
+    .from(monthlyItems)
+    .where(eq(monthlyItems.month, month))
+    .orderBy(desc(monthlyItems.amountCents), asc(monthlyItems.name), asc(monthlyItems.id));
+
+export type Item = Awaited<ReturnType<typeof listItems>>[number];
+
+/** 이 달보다 앞서 마지막으로 적은 달의 항목 중에서 이 달에 아직 없는 것 */
+export async function listItemsToCopy(month: string) {
+  const [row] = await getDb()
+    .select({ from: max(monthlyItems.month) })
+    .from(monthlyItems)
+    .where(lt(monthlyItems.month, month));
+  if (!row?.from) return { from: null, items: [] };
+  const [earlier, now] = await Promise.all([listItems(row.from), listItems(month)]);
+  return {
+    from: row.from,
+    items: earlier.filter((e) => !now.some((n) => n.type === e.type && n.name === e.name)),
+  };
 }
 
 export const listRules = () =>

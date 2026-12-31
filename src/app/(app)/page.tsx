@@ -1,14 +1,22 @@
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { Change } from '@/components/Change';
 import { ScopeBar } from '@/components/ScopeBar';
 import { Button } from '@/components/ui/button';
 import { comparison } from '@/lib/compare';
+import { household } from '@/lib/household';
 import { formatCents } from '@/lib/money';
 import { monthLabel, shiftMonth } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
 import { cn } from '@/lib/utils';
-import { latestMonth, listAccounts, listCategories, spendingByCategory } from '@/server/data';
+import {
+  latestMonth,
+  listAccounts,
+  listCategories,
+  listItems,
+  spendingByCategory,
+} from '@/server/data';
 
 export default async function HomePage({ searchParams }: { searchParams: Search }) {
   const [latest, accounts] = await Promise.all([latestMonth(), listAccounts()]);
@@ -33,8 +41,9 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
     month,
     card ? accounts.filter((a) => a.id === card) : accounts
   );
-  const [categories, now, before, beforeAll] = await Promise.all([
+  const [categories, items, now, before, beforeAll] = await Promise.all([
     listCategories(),
+    listItems(month),
     spendingByCategory({ month, accountId: card }),
     spendingByCategory({ month: previous, accountId: card, through }),
     through ? spendingByCategory({ month: previous, accountId: card }) : undefined,
@@ -42,6 +51,7 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
 
   const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
   const total = sum(now);
+  const { income, spent, left } = household(items, total);
   const beforeTotal = sum(before);
   const change = total - beforeTotal;
   const comparable = now.length > 0 && before.length > 0 && partial.length === 0;
@@ -108,6 +118,42 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
           </p>
         )}
       </section>
+
+      {/* 카드 하나만 볼 때는 전체 지출이 아니라서 남은 돈을 보여주지 않는다. */}
+      {!card && (
+        <Link
+          href={`/monthly?month=${month}`}
+          className='flex items-center justify-between gap-3 rounded-lg border p-4'
+        >
+          <span>
+            <span className='block font-semibold'>한 달 살림</span>
+            {items.length === 0 ? (
+              <span className='text-muted-foreground block text-sm'>
+                월급과 모기지를 적으면 남은 돈을 볼 수 있어요.
+              </span>
+            ) : (
+              <>
+                <span
+                  className={cn(
+                    'block text-xl font-semibold tabular-nums',
+                    income > 0 && left < 0 && 'text-destructive'
+                  )}
+                >
+                  {income === 0
+                    ? `모두 ${formatCents(spent)} 썼어요`
+                    : left < 0
+                      ? `번 돈보다 ${formatCents(-left)} 더 썼어요`
+                      : `${formatCents(left)} 남았어요`}
+                </span>
+                <span className='text-muted-foreground block text-sm'>
+                  {income > 0 && `번 돈 ${formatCents(income)} · `}쓴 돈 {formatCents(spent)}
+                </span>
+              </>
+            )}
+          </span>
+          <ChevronRight className='text-muted-foreground size-5 shrink-0' aria-hidden />
+        </Link>
+      )}
 
       <section>
         <h2 className='mb-1 font-semibold'>카테고리별 지출</h2>

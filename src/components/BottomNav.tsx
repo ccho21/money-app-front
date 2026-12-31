@@ -20,7 +20,7 @@ export function BottomNav({ toReview }: { toReview: number }) {
     <nav className='bg-background fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)]'>
       <ul className='mx-auto flex max-w-xl items-stretch'>
         {tabs.map(({ href, label, icon: Icon, main }) => {
-          const active = href === '/' ? pathname === '/' : pathname.startsWith(href);
+          const active = href === '/' ? pathname === '/' || pathname === '/monthly' : pathname.startsWith(href);
           return (
             <li key={href} className='flex-1'>
               <Link
