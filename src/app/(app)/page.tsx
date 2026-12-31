@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { CategoryIcon } from '@/components/CategoryIcon';
 import { Change } from '@/components/Change';
+import { InstallGuide } from '@/components/InstallGuide';
 import { RepeatsLink } from '@/components/RepeatsLink';
 import { ScopeBar } from '@/components/ScopeBar';
 import { Button } from '@/components/ui/button';
@@ -87,6 +88,7 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
 
   return (
     <div className='space-y-6'>
+      <InstallGuide closable />
       <ScopeBar path='/' month={month} range={range} accounts={accounts} card={card} />
 
       <section>

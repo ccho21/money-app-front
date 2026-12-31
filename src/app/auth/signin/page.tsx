@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { InstallGuide } from '@/components/InstallGuide';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { getSignedInUser } from '@/server/auth';
 import { GoogleButton } from './GoogleButton';
@@ -12,7 +13,7 @@ export default async function SigninPage({
   const { error } = await searchParams;
 
   return (
-    <main className='bg-muted flex min-h-svh items-center justify-center p-6'>
+    <main className='bg-muted flex min-h-svh flex-col items-center justify-center gap-4 p-6'>
       <Card className='w-full max-w-sm'>
         <CardHeader className='text-center'>
           <CardTitle className='text-xl'>가계 지출 정리</CardTitle>
@@ -29,6 +30,9 @@ export default async function SigninPage({
           <GoogleButton />
         </CardContent>
       </Card>
+      <div className='w-full max-w-sm'>
+        <InstallGuide />
+      </div>
     </main>
   );
 }
