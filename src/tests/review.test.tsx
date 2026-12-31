@@ -1,16 +1,17 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ReviewQueue } from '@/app/(app)/review/ReviewQueue';
-import { loadClues, saveTransaction, setAside, undoSave } from '@/server/actions';
+import { loadClues, saveNote, saveTransaction, undoSave } from '@/server/actions';
 import type { Category, Tx } from '@/server/data';
 
 jest.mock('@/server/actions', () => ({
   loadClues: jest.fn(),
+  saveNote: jest.fn(),
   saveTransaction: jest.fn(),
-  setAside: jest.fn(),
   undoSave: jest.fn(),
 }));
 const save = jest.mocked(saveTransaction);
 const undo = jest.mocked(undoSave);
+const note = jest.mocked(saveNote);
 
 const categories: Category[] = [
   { id: 'shop', key: 'shopping', name: '쇼핑', icon: 'tag' },
@@ -27,6 +28,8 @@ const tap = async (name: string | RegExp) => {
   now += 1000;
   await act(async () => void fireEvent.click(screen.getByRole('button', { name })));
 };
+const memo = () => screen.getByLabelText<HTMLInputElement>('메모');
+const write = (value: string) => fireEvent.change(memo(), { target: { value } });
 const shows = (text: string) => waitFor(() => expect(screen.getByText(text)).toBeTruthy());
 
 beforeEach(() => {
@@ -41,7 +44,7 @@ beforeEach(() => {
     },
   }));
   undo.mockReset().mockResolvedValue({ ok: true });
-  jest.mocked(setAside).mockReset().mockResolvedValue({ ok: true });
+  note.mockReset().mockResolvedValue({ ok: true });
   jest.mocked(loadClues).mockReset().mockResolvedValue({ sameDay: [items[1]], sameShop: [] });
   render(<ReviewQueue items={items} total={4} categories={categories} />);
 });
@@ -129,12 +132,53 @@ it('searches the web for the charge on screen', async () => {
   expect(href()).toBe('https://www.google.com/search?q=TOY+BARN+%232');
 });
 
-it('shows clues and sets an unknown charge aside with a memo', async () => {
+it('shows clues and sets an unknown charge aside, with or without a memo', async () => {
   await tap('모르는 거래예요');
   await shows('TOY BARN #2');
-  fireEvent.change(screen.getByLabelText('메모'), { target: { value: '물어보기' } });
   await tap('모르는 거래에 모아두기');
-  expect(setAside).toHaveBeenCalledWith({ id: '1', note: '물어보기' });
+  expect(note).toHaveBeenLastCalledWith({ id: '1', note: '' });
   await shows('3건 남았어요');
+  write('물어보기');
+  await tap('메모 저장');
+  expect(note).toHaveBeenLastCalledWith({ id: '2', note: '물어보기' });
+  await shows('2건 남았어요');
+  expect(memo().value).toBe('');
   expect(save).not.toHaveBeenCalled();
+});
+
+it('saves the memo together with the category', async () => {
+  write('엄마 생일');
+  await tap('선물');
+  expect(save.mock.calls[0][0]).toMatchObject({ id: '1', categoryId: 'gift', note: '엄마 생일' });
+  await tap('쇼핑');
+  expect(save.mock.calls[1][0].note).toBeUndefined();
+  expect(note).not.toHaveBeenCalled();
+});
+
+it('adds a memo to a charge already decided without undoing the decision', async () => {
+  await tap('선물');
+  await tap('이전');
+  write('엄마 생일');
+  await tap('메모 저장');
+  expect(note).toHaveBeenCalledWith({ id: '1', note: '엄마 생일' });
+  await shows('정한 거래: 선물');
+  await shows('3건 남았어요');
+  expect(undo).not.toHaveBeenCalled();
+});
+
+it('keeps a memo when moving on without pressing save', async () => {
+  write('물어보기');
+  await tap('다음');
+  expect(note).toHaveBeenCalledWith({ id: '1', note: '물어보기' });
+  await tap('이전');
+  expect(memo().value).toBe('물어보기');
+});
+
+it('keeps the memo text and the charge when saving the memo fails', async () => {
+  note.mockResolvedValue({ ok: false, message: 'x' });
+  write('물어보기');
+  await tap('메모 저장');
+  await shows('POP SHOP #1');
+  await shows('4건 남았어요');
+  expect(memo().value).toBe('물어보기');
 });

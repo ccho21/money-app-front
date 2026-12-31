@@ -63,11 +63,29 @@ export default async function ReviewPage({ searchParams }: { searchParams: Searc
           <p className='text-muted-foreground text-sm'>
             무슨 거래인지 알게 되면 눌러서 카테고리를 정해주세요. 합계에는 들어 있어요.
           </p>
-          <TransactionList items={await listUnknown()} detailed />
+          {unknown > 0 && <SearchForm view='unknown' label='모르는 거래 검색' q={q} />}
+          <TransactionList items={await listUnknown(q)} detailed />
         </>
       )}
       {view === 'decided' && <Decided q={q} show={show} />}
     </div>
+  );
+}
+
+function SearchForm({ view, label, q }: { view: string; label: string; q?: string }) {
+  return (
+    <form className='flex gap-2'>
+      <input type='hidden' name='view' value={view} />
+      <Input
+        key={q}
+        name='q'
+        type='search'
+        defaultValue={q}
+        placeholder='가게 이름, 금액, 메모'
+        aria-label={label}
+      />
+      <Button variant='secondary'>찾기</Button>
+    </form>
   );
 }
 
@@ -76,18 +94,7 @@ async function Decided({ q, show }: { q?: string; show: number }) {
   const more = new URLSearchParams({ view: 'decided', show: String(show + PAGE), ...(q && { q }) });
   return (
     <>
-      <form className='flex gap-2'>
-        <input type='hidden' name='view' value='decided' />
-        <Input
-          key={q}
-          name='q'
-          type='search'
-          defaultValue={q}
-          placeholder='가게 이름이나 금액'
-          aria-label='정한 거래 검색'
-        />
-        <Button variant='secondary'>찾기</Button>
-      </form>
+      <SearchForm view='decided' label='정한 거래 검색' q={q} />
       <p className='text-muted-foreground text-sm'>
         눌러서 다시 고칠 수 있어요. (자동)은 직접 만든 자동 분류로 정해진 거래예요.
       </p>

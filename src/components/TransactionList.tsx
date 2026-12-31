@@ -9,7 +9,7 @@ export function TransactionList({
   detailed,
 }: {
   items: Tx[];
-  detailed?: boolean; // 여러 해의 거래가 섞인 목록: 연도, 메모, 자동 분류 여부도 보여준다
+  detailed?: boolean; // 여러 해의 거래가 섞인 목록: 연도와 자동 분류 여부도 보여준다
 }) {
   return (
     <>
@@ -27,7 +27,7 @@ export function TransactionList({
                   </span>
                   {detailed && !t.reviewed && (t.excluded || t.category) && ' (자동)'}
                 </span>
-                {detailed && t.note && <span className='block text-sm'>메모: {t.note}</span>}
+                {t.note && <span className='block text-sm'>메모: {t.note}</span>}
               </span>
               <span
                 className={cn('shrink-0 tabular-nums', t.excluded && 'text-muted-foreground')}

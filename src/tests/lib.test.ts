@@ -6,9 +6,16 @@ import {
   terminalHint,
   webSearchUrl,
 } from '@/lib/import/merchant';
+import { comparison } from '@/lib/compare';
 import { formatCents, parseCents } from '@/lib/money';
 import { currentMonth, isMonth, monthRange, shiftMonth, weekday } from '@/lib/month';
+import { readScope } from '@/lib/scope';
 import { isAllowedEmail } from '@/server/allowlist';
+
+let seen: string | undefined;
+jest.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => (seen ? { value: seen } : undefined) }),
+}));
 
 describe('merchants', () => {
   it('groups branches of the same merchant', () => {
@@ -88,5 +95,51 @@ describe('isAllowedEmail', () => {
   it('lets no one in when the list is empty', () => {
     expect(isAllowedEmail('mom@gmail.com', '')).toBe(false);
     expect(isAllowedEmail(undefined, ',')).toBe(false);
+  });
+});
+
+describe('what to show', () => {
+  const scope = (p: Record<string, string> = {}) => readScope(Promise.resolve(p), '2026-12');
+
+  it('opens the month last seen, unless the address names one', async () => {
+    seen = undefined;
+    expect((await scope()).month).toBe('2026-12');
+    seen = '2026-10';
+    expect((await scope()).month).toBe('2026-10');
+    expect((await scope({ month: '2026-11' })).month).toBe('2026-11');
+    seen = 'nonsense';
+    expect((await scope()).month).toBe('2026-12');
+  });
+
+  it('looks at every month only while searching', async () => {
+    expect((await scope({ all: '1' })).everyMonth).toBe(false);
+    expect((await scope({ all: '1', q: '생일' })).everyMonth).toBe(true);
+  });
+});
+
+describe('comparing with the month before', () => {
+  const card = (first: string | null, last: string | null, name = 'A') => ({ name, first, last });
+
+  it('stops the month before at the same day while this month is still coming in', () => {
+    const cards = [card('2025-01-02', '2026-12-23'), card('2025-01-02', '2026-12-29', 'B')];
+    expect(comparison('2026-12', cards)).toEqual({ through: '2026-11-29', partial: [] });
+    expect(comparison('2026-12', [card('2025-01-02', '2026-12-30')]).through).toBeUndefined();
+    expect(comparison('2026-11', cards).through).toBeUndefined();
+  });
+
+  it('uses whole months when either month has ended', () => {
+    expect(comparison('2026-02', [card('2025-01-02', '2026-02-28')]).through).toBeUndefined();
+    expect(comparison('2026-03', [card('2025-01-02', '2026-03-29')]).through).toBeUndefined();
+    expect(comparison('2027-01', [card('2025-01-02', '2027-01-05')]).through).toBe('2026-12-05');
+  });
+
+  it('does not compare with a month where a card has no early charges', () => {
+    const cards = [card('2021-09-22', '2026-12-23'), card('2026-09-27', '2026-12-29', 'B')];
+    const names = (month: string) => comparison(month, cards).partial.map((c) => c.name);
+    expect(names('2026-10')).toEqual(['B']);
+    expect(names('2026-09')).toEqual(['B']);
+    expect(names('2026-08')).toEqual([]);
+    expect(names('2026-11')).toEqual([]);
+    expect(comparison('2026-11', [card(null, null)])).toEqual({ through: undefined, partial: [] });
   });
 });

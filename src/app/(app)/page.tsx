@@ -1,7 +1,9 @@
 import Link from 'next/link';
 import { CategoryIcon } from '@/components/CategoryIcon';
+import { Change } from '@/components/Change';
 import { ScopeBar } from '@/components/ScopeBar';
 import { Button } from '@/components/ui/button';
+import { comparison } from '@/lib/compare';
 import { formatCents } from '@/lib/money';
 import { monthLabel, shiftMonth } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
@@ -9,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { latestMonth, listAccounts, listCategories, spendingByCategory } from '@/server/data';
 
 export default async function HomePage({ searchParams }: { searchParams: Search }) {
-  const latest = await latestMonth();
+  const [latest, accounts] = await Promise.all([latestMonth(), listAccounts()]);
   const { month, card } = await readScope(searchParams, latest);
 
   if (!latest) {
@@ -27,18 +29,33 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
   }
 
   const previous = shiftMonth(month, -1);
-  const [accounts, categories, now, before] = await Promise.all([
-    listAccounts(),
+  const { through, partial } = comparison(
+    month,
+    card ? accounts.filter((a) => a.id === card) : accounts
+  );
+  const [categories, now, before, beforeAll] = await Promise.all([
     listCategories(),
     spendingByCategory({ month, accountId: card }),
-    spendingByCategory({ month: previous, accountId: card }),
+    spendingByCategory({ month: previous, accountId: card, through }),
+    through ? spendingByCategory({ month: previous, accountId: card }) : undefined,
   ]);
 
   const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
   const total = sum(now);
+  const beforeTotal = sum(before);
+  const change = total - beforeTotal;
+  const comparable = now.length > 0 && before.length > 0 && partial.length === 0;
   const previousName = monthLabel(previous).split(' ')[1];
+  const lastDay = Number(through?.slice(8));
+  const period = !through
+    ? `${previousName} 전체`
+    : `${previousName} ${lastDay > 1 ? '1~' : ''}${lastDay}일`;
   const max = Math.max(1, ...now.map((r) => r.cents));
-  const rows = now
+  // 지난달에만 쓴 카테고리도 있어야 줄어든 금액이 어디서 왔는지 보인다.
+  const gone = before.filter(
+    (b) => b.categoryId && b.cents > 0 && !now.some((r) => r.categoryId === b.categoryId)
+  );
+  const rows = [...now, ...(comparable ? gone.map((b) => ({ ...b, cents: 0, count: 0 })) : [])]
     .map((r) => {
       const category = categories.find((c) => c.id === r.categoryId);
       return {
@@ -56,13 +73,47 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
 
       <section>
         <p className='text-4xl font-semibold tabular-nums'>{formatCents(total)}</p>
-        <p className='text-muted-foreground mt-1 text-sm'>
-          {previousName} 전체 {formatCents(sum(before))}
-        </p>
+        {comparable ? (
+          <div className='bg-muted mt-3 rounded-lg p-4'>
+            <p className='text-sm'>
+              {period} {formatCents(beforeTotal)}
+              {change === 0 ? '과 비교하면' : '보다'}
+            </p>
+            <p className='text-2xl font-semibold'>
+              {change === 0 ? '똑같이 썼어요' : <Change cents={change} suffix=' 썼어요' />}
+            </p>
+            <p className='text-muted-foreground text-sm'>
+              {[
+                beforeTotal > 0 &&
+                  change !== 0 &&
+                  `${Math.round((Math.abs(change) / beforeTotal) * 100)}% ${change > 0 ? '늘었어요' : '줄었어요'}`,
+                beforeAll && `${previousName} 전체는 ${formatCents(sum(beforeAll))}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+        ) : (
+          <p className='text-muted-foreground mt-1 text-sm'>
+            {previousName} 전체 {formatCents(sum(beforeAll ?? before))}
+          </p>
+        )}
+        {now.length > 0 && partial.length > 0 && (
+          <p className='mt-1 text-sm'>
+            {previousName} 거래가 처음부터 있지 않아서 비교하지 않았어요. (
+            {partial
+              .map((c) => `${c.name}: ${Number(c.first.slice(5, 7))}/${Number(c.first.slice(8))}부터`)
+              .join(', ')}
+            )
+          </p>
+        )}
       </section>
 
       <section>
         <h2 className='mb-1 font-semibold'>카테고리별 지출</h2>
+        {comparable && through && (
+          <p className='text-muted-foreground text-sm'>카테고리도 {period}과 비교했어요.</p>
+        )}
         {rows.length === 0 && (
           <p className='text-muted-foreground py-6 text-sm'>이 달에는 거래가 없어요.</p>
         )}
@@ -94,10 +145,25 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
                       style={{ width: `${Math.max(0, (r.cents / max) * 100)}%` }}
                     />
                   </span>
-                  <span className='text-muted-foreground block text-sm'>
-                    {total > 0 && r.cents > 0 && `${Math.round((r.cents / total) * 100)}% · `}
-                    {r.count}건
-                    {r.categoryId && ` · ${previousName} ${formatCents(r.previous)}`}
+                  <span className='flex flex-wrap justify-between gap-x-3 text-sm'>
+                    <span className='text-muted-foreground'>
+                      {total > 0 && r.cents > 0 && `${Math.round((r.cents / total) * 100)}% · `}
+                      {r.count}건
+                      {r.categoryId &&
+                        r.previous !== 0 &&
+                        ` · ${previousName} ${formatCents(r.previous)}`}
+                    </span>
+                    {comparable && r.categoryId && (
+                      <span className='font-medium'>
+                        {r.previous === 0 ? (
+                          `${previousName}엔 없었어요`
+                        ) : r.cents === r.previous ? (
+                          '똑같아요'
+                        ) : (
+                          <Change cents={r.cents - r.previous} />
+                        )}
+                      </span>
+                    )}
                   </span>
                 </Link>
               </li>

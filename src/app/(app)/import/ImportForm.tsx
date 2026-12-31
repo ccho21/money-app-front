@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState, useTransition } from 'react';
 import { toast } from 'sonner';
+import { forgetMonth } from '@/components/RememberMonth';
 import { Button } from '@/components/ui/button';
 import { readStatement, type Statement } from '@/lib/import/statement';
 import { formatCents } from '@/lib/money';
@@ -57,6 +58,7 @@ export function ImportForm({ cards }: { cards: string[] }) {
         try {
           const r = await importStatement({ card: it.card, rows: it.rows });
           if (r.ok) {
+            forgetMonth();
             review += r.toReview;
             patch(i, {
               status: 'done',

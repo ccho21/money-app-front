@@ -9,16 +9,31 @@ import { isManualCategory, webSearchUrl } from '@/lib/import/merchant';
 import { formatCents, parseCents } from '@/lib/money';
 import { weekday } from '@/lib/month';
 import { cn } from '@/lib/utils';
-import { saveTransaction, undoSave, type Undo } from '@/server/actions';
+import { saveNote, saveTransaction, undoSave, type Undo } from '@/server/actions';
 import type { Category, Tx } from '@/server/data';
 
 const EXCLUDED = 'excluded';
+
+/** 메모를 저장하고 결과를 알려준다. */
+export async function storeMemo(id: string, note: string, done = '메모를 저장했어요.') {
+  const result = await saveNote({ id, note }).catch(() => null);
+  if (result?.ok) toast.success(done);
+  else {
+    toast.error(
+      result?.message ?? '메모를 저장하지 못했어요. 인터넷을 확인하거나 앱을 닫았다 다시 열어주세요.'
+    );
+  }
+  return !!result?.ok;
+}
 
 /** 거래 하나의 카테고리를 고른다. 다른 거래로 넘어갈 때는 key를 바꿔서 새로 시작한다. */
 export function TransactionEditor({
   tx,
   categories,
   sameShop = 0,
+  memo,
+  onMemo,
+  onSaveMemo,
   onDecide,
   onSaved,
   secondary,
@@ -26,6 +41,9 @@ export function TransactionEditor({
   tx: Tx;
   categories: Category[];
   sameShop?: number; // 한 번에 바꿀 수 있는 같은 가게의 다른 거래 수
+  memo: string; // 지금 적혀 있는 메모. 저장된 값은 tx.note
+  onMemo: (memo: string) => void;
+  onSaveMemo: () => void;
   onDecide?: (categoryId: string | null, remember: boolean) => void; // 있으면 누르는 즉시 정한다
   onSaved?: () => void;
   secondary?: React.ReactNode;
@@ -39,6 +57,7 @@ export function TransactionEditor({
   const isManual = (id: string) => isManualCategory(categories.find((c) => c.id === id)?.key);
   const manual = isManual(choice);
   const instant = onDecide && !splitting;
+  const memoChanged = memo.trim() !== (tx.note ?? '');
 
   const pick = (id: string) => {
     if (!instant) return setChoice(id);
@@ -70,6 +89,7 @@ export function TransactionEditor({
           remember: remember && !splitting && !tx.mixed && !manual,
           all,
           split: cents ? { cents, categoryId: splitCategory } : undefined,
+          note: memoChanged ? memo : undefined,
         });
         if (!result.ok) {
           toast.error(result.message);
@@ -180,6 +200,32 @@ export function TransactionEditor({
       ) : (
         rememberRow
       )}
+
+      <form
+        className='space-y-2'
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (memoChanged) onSaveMemo();
+        }}
+      >
+        <div className='flex gap-2'>
+          <Input
+            aria-label='메모'
+            placeholder='메모 (예: 남편에게 물어보기)'
+            maxLength={100}
+            value={memo}
+            onChange={(e) => onMemo(e.target.value)}
+          />
+          <Button variant='outline' disabled={!memoChanged}>
+            메모 저장
+          </Button>
+        </div>
+        {onDecide && memoChanged && !tx.categoryId && !tx.excluded && (
+          <p className='text-muted-foreground text-sm'>
+            메모를 저장하면 모르는 거래에 모아둬요. 카테고리를 누르면 메모도 함께 저장돼요.
+          </p>
+        )}
+      </form>
 
       <div className='flex flex-wrap gap-2'>
         {!instant && (

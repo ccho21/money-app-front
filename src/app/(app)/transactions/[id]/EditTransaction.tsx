@@ -1,9 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { FindOut } from '@/components/FindOut';
-import { TransactionEditor } from '@/components/TransactionEditor';
+import { storeMemo, TransactionEditor } from '@/components/TransactionEditor';
 import { Button } from '@/components/ui/button';
 import type { Category, Tx } from '@/server/data';
 
@@ -17,6 +18,8 @@ export function EditTransaction({
   sameShop: number;
 }) {
   const router = useRouter();
+  const [memo, setMemo] = useState(tx.note ?? '');
+  const undecided = !tx.categoryId && !tx.excluded;
   // 보던 목록으로 돌아가야 카드, 카테고리, 검색 조건이 그대로 남는다.
   const back = () =>
     window.history.length > 1
@@ -35,9 +38,18 @@ export function EditTransaction({
         tx={tx}
         categories={categories}
         sameShop={sameShop}
+        memo={memo}
+        onMemo={setMemo}
+        onSaveMemo={() =>
+          storeMemo(
+            tx.id,
+            memo,
+            undecided ? '메모를 저장했어요. 확인 필요의 모르는 거래에 모아뒀어요.' : undefined
+          )
+        }
         onSaved={back}
       />
-      {!tx.categoryId && !tx.excluded && <FindOut tx={tx} />}
+      {undecided && <FindOut tx={tx} />}
     </div>
   );
 }

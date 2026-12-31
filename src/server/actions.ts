@@ -104,12 +104,15 @@ export async function importStatement(
   return { ok: true, ...result };
 }
 
+const noteSchema = z.string().trim().max(100);
+
 const saveSchema = z.object({
   id: z.uuid(),
   categoryId: z.uuid().nullable(), // null이면 합계에서 제외
   remember: z.boolean(), // 다음에 올리는 CSV부터 같은 가게를 이렇게 분류
   all: z.boolean().default(false), // 지금까지 저장된 같은 가게 거래도 함께 바꾸기
   split: z.object({ cents: z.number().int().positive(), categoryId: z.uuid() }).optional(),
+  note: noteSchema.optional(), // 없으면 저장된 메모를 그대로 둔다
 });
 
 const choice = z.object({ categoryId: z.uuid().nullable(), excluded: z.boolean() });
@@ -133,7 +136,7 @@ export async function saveTransaction(input: z.input<typeof saveSchema>): Promis
   await requireUser();
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return fail('입력한 내용을 확인해 주세요.');
-  const { id, categoryId, remember, all, split } = parsed.data;
+  const { id, categoryId, remember, all, split, note } = parsed.data;
   const excluded = categoryId === null;
 
   const result = await getDb().transaction(async (tx): Promise<Saved> => {
@@ -154,6 +157,7 @@ export async function saveTransaction(input: z.input<typeof saveSchema>): Promis
         excluded,
         reviewed: true,
         amountCents: current.amountCents - (split?.cents ?? 0),
+        note: note === undefined ? undefined : note || null,
       })
       .where(eq(transactions.id, id));
 
@@ -222,7 +226,7 @@ export async function saveTransaction(input: z.input<typeof saveSchema>): Promis
   return result;
 }
 
-/** 저장을 취소한다. 그 뒤에 다시 바뀐 값은 건드리지 않는다. 나눈 거래는 되돌리지 않는다. */
+/** 저장을 취소한다. 그 뒤에 다시 바뀐 값과 메모는 건드리지 않는다. 나눈 거래는 되돌리지 않는다. */
 export async function undoSave(input: Undo): Promise<Result> {
   await requireUser();
   const parsed = undoSchema.safeParse(input);
@@ -262,24 +266,19 @@ export async function undoSave(input: Undo): Promise<Result> {
   return { ok: true };
 }
 
-/** 모르는 거래를 메모와 함께 따로 모아둔다. 카테고리를 정하면 목록에서 빠진다. */
-export async function setAside(input: { id: string; note: string }): Promise<Result> {
+/** 메모만 저장한다. 아직 정하지 않은 거래는 메모가 비어 있어도 "모르는 거래"로 모인다. */
+export async function saveNote(input: { id: string; note: string }): Promise<Result> {
   await requireUser();
-  const parsed = z.object({ id: z.uuid(), note: z.string().trim().max(100) }).safeParse(input);
+  const parsed = z.object({ id: z.uuid(), note: noteSchema }).safeParse(input);
   if (!parsed.success) return fail('메모는 100자까지 적을 수 있어요.');
   const { id, note } = parsed.data;
+  const { categoryId, excluded } = transactions;
   const saved = await getDb()
     .update(transactions)
-    .set({ note })
-    .where(
-      and(
-        eq(transactions.id, id),
-        isNull(transactions.categoryId),
-        eq(transactions.excluded, false)
-      )
-    )
+    .set({ note: note || sql`case when ${categoryId} is null and not ${excluded} then '' end` })
+    .where(eq(transactions.id, id))
     .returning({ id: transactions.id });
-  if (saved.length === 0) return fail('이미 정한 거래예요.');
+  if (saved.length === 0) return fail('거래를 찾을 수 없어요.');
   refresh();
   return { ok: true };
 }

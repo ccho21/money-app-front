@@ -10,7 +10,9 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   max,
+  min,
   ne,
   or,
   sql,
@@ -27,14 +29,16 @@ export interface Scope {
   accountId?: string;
 }
 
-const inScope = ({ month, accountId }: Scope): SQL[] => {
+const inMonth = (month: string): SQL[] => {
   const { from, before } = monthRange(month);
-  return [
-    gte(transactions.date, from),
-    lt(transactions.date, before),
-    ...(accountId ? [eq(transactions.accountId, accountId)] : []),
-  ];
+  return [gte(transactions.date, from), lt(transactions.date, before)];
 };
+
+// month가 없으면 모든 달
+const inScope = ({ month, accountId }: Partial<Scope>): SQL[] => [
+  ...(month ? inMonth(month) : []),
+  ...(accountId ? [eq(transactions.accountId, accountId)] : []),
+];
 
 // "확인 필요" = 합계에 들어가는데 카테고리가 없는 거래
 const needsReview = and(
@@ -58,11 +62,13 @@ const isDecided = () =>
     )
   );
 
-/** 가게 이름이나 금액으로 찾는다. */
+/** 가게 이름, 금액, 메모로 찾는다. */
 const matches = (q: string) => {
   const cents = parseCents(q);
+  const text = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
   return or(
-    ilike(transactions.description, `%${q.replace(/[\\%_]/g, '\\$&')}%`),
+    ilike(transactions.description, text),
+    ilike(transactions.note, text),
     // DB의 정수 범위를 넘는 숫자(전화번호 등)는 금액으로 보지 않는다.
     cents && Math.abs(cents) < 2 ** 31
       ? inArray(transactions.amountCents, [cents, -cents])
@@ -75,10 +81,18 @@ export async function latestMonth(): Promise<string | null> {
   return row?.d?.slice(0, 7) ?? null;
 }
 
+/** 카드와, 카드마다 저장된 거래의 첫 날짜와 마지막 날짜 */
 export const listAccounts = () =>
   getDb()
-    .select({ id: accounts.id, name: accounts.name })
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      first: min(transactions.date),
+      last: max(transactions.date),
+    })
     .from(accounts)
+    .leftJoin(transactions, eq(transactions.accountId, accounts.id))
+    .groupBy(accounts.id)
     .orderBy(asc(accounts.createdAt));
 
 export const listCategories = () =>
@@ -94,8 +108,8 @@ export const listCategories = () =>
 
 export type Category = Awaited<ReturnType<typeof listCategories>>[number];
 
-/** 카테고리별 합계. categoryId가 null이면 "확인 필요". */
-export async function spendingByCategory(scope: Scope) {
+/** 카테고리별 합계. categoryId가 null이면 "확인 필요". through가 있으면 그 날짜까지만 더한다. */
+export async function spendingByCategory(scope: Scope & { through?: string }) {
   const rows = await getDb()
     .select({
       categoryId: transactions.categoryId,
@@ -103,7 +117,13 @@ export async function spendingByCategory(scope: Scope) {
       count: sql<string>`count(*)`,
     })
     .from(transactions)
-    .where(and(...inScope(scope), eq(transactions.excluded, false)))
+    .where(
+      and(
+        ...inScope(scope),
+        eq(transactions.excluded, false),
+        scope.through ? lte(transactions.date, scope.through) : undefined
+      )
+    )
     .groupBy(transactions.categoryId);
   return rows.map((r) => ({
     categoryId: r.categoryId,
@@ -148,7 +168,7 @@ const withMixed = <T extends { description: string }>(t: T) => ({
 export type Tx = Awaited<ReturnType<typeof listTransactions>>[number];
 
 export async function listTransactions(
-  scope: Scope & { categoryId?: string; q?: string }
+  scope: Partial<Scope> & { categoryId?: string; q?: string }
 ) {
   const where = inScope(scope);
   if (scope.categoryId === 'none') where.push(needsReview!);
@@ -166,7 +186,8 @@ const newestFirst = async (where: SQL | undefined, limit = 5000) => {
 };
 
 export const listToReview = () => newestFirst(and(needsReview, isNull(transactions.note)), 500);
-export const listUnknown = () => newestFirst(unknown);
+export const listUnknown = (q?: string) =>
+  newestFirst(and(unknown, q ? matches(q) : undefined));
 export const listDecided = ({ q, limit }: { q?: string; limit: number }) =>
   newestFirst(and(isDecided(), q ? matches(q) : undefined), limit);
 

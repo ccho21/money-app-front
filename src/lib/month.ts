@@ -1,3 +1,5 @@
+export const MONTH_COOKIE = 'month'; // 마지막으로 보던 달
+
 /** 달은 항상 "YYYY-MM" 문자열로 다룬다. */
 export function isMonth(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);

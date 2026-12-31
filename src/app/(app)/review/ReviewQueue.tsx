@@ -4,9 +4,9 @@ import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { FindOut } from '@/components/FindOut';
-import { TransactionEditor } from '@/components/TransactionEditor';
+import { storeMemo, TransactionEditor } from '@/components/TransactionEditor';
 import { Button } from '@/components/ui/button';
-import { saveTransaction, setAside, undoSave } from '@/server/actions';
+import { saveTransaction, undoSave } from '@/server/actions';
 import type { Category, Tx } from '@/server/data';
 
 type Saved = Awaited<ReturnType<typeof saveTransaction>>;
@@ -38,6 +38,7 @@ export function ReviewQueue({
   const [{ trail, at }, setPlace] = useState<{ trail: Tx[]; at: number }>({ trail: [], at: 0 });
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [aside, setAsideIds] = useState<string[]>([]); // 모르는 거래로 모아둔 것
+  const [memos, setMemos] = useState<Record<string, string>>({}); // 이 화면에서 적은 메모
   const [undoing, setUndoing] = useState(false);
   const lastTap = useRef(0);
 
@@ -61,19 +62,31 @@ export function ReviewQueue({
     });
   const drop = (key: number) => setDecisions((prev) => prev.filter((d) => d.key !== key));
 
+  const memoOf = (tx: Tx) => (memos[tx.id] ?? tx.note ?? '').trim();
+  const hasNewMemo = (tx: Tx) => memoOf(tx) !== (tx.note ?? '');
+  // 저장된 메모를 지나온 거래에도 적어 둔다.
+  const noted = (id: string, note: string) =>
+    setPlace((p) => ({ ...p, trail: p.trail.map((t) => (t.id === id ? { ...t, note } : t)) }));
+
   const hasBulk = (id: string) => decisions.some((d) => d.all && d.tx.id === id);
 
-  const putAside = async (tx: Tx, note: string) => {
+  const putAside = async (tx: Tx) => {
+    const note = memoOf(tx);
     setAsideIds((prev) => [...prev, tx.id]);
-    pass({ ...tx, note });
-    const result = await setAside({ id: tx.id, note }).catch(() => null);
-    if (result?.ok) {
-      toast.success('모르는 거래에 모아뒀어요.');
-      return;
-    }
-    toast.error(result?.message ?? '모아두지 못했어요. 인터넷 연결을 확인해 주세요.');
+    pass(tx);
+    if (await storeMemo(tx.id, note, '모르는 거래에 모아뒀어요.')) return noted(tx.id, note);
     setAsideIds((prev) => prev.filter((id) => id !== tx.id));
     forget(tx.id);
+  };
+  const saveMemo = async (tx: Tx) => {
+    const note = memoOf(tx);
+    if (await storeMemo(tx.id, note)) noted(tx.id, note);
+  };
+  // 메모를 적고 넘기면 메모가 사라지지 않게 저장한다.
+  const next = (tx: Tx) => {
+    if (hasNewMemo(tx) && !currentDecision) return void putAside(tx);
+    if (hasNewMemo(tx)) void saveMemo(tx);
+    pass(tx);
   };
 
   const decide = async (
@@ -91,13 +104,14 @@ export function ReviewQueue({
     const before = all
       ? undefined
       : decisions.findLast((d) => d.tx.id === tx.id && !d.all && !hasBulk(tx.id));
+    const note = !all && hasNewMemo(tx) ? memoOf(tx) : undefined;
     const save = async (): Promise<Saved> => {
       const earlier = await before?.result;
       if (earlier?.ok && earlier.undo) {
         const undone = await undoSave(earlier.undo);
         if (!undone.ok) return undone;
       }
-      return saveTransaction({ id: tx.id, categoryId, remember, all });
+      return saveTransaction({ id: tx.id, categoryId, remember, all, note });
     };
     const result = save().catch(() => ({
       ok: false as const,
@@ -115,6 +129,7 @@ export function ReviewQueue({
     const saved = await result;
     if (saved.ok) {
       setDecisions((prev) => prev.map((d) => (d.key === key ? { ...d, saved } : d)));
+      if (note !== undefined) noted(tx.id, note);
       return;
     }
     toast.error(`${tx.description}: ${saved.message}`);
@@ -244,6 +259,9 @@ export function ReviewQueue({
             : current
         }
         categories={categories}
+        memo={memos[current.id] ?? current.note ?? ''}
+        onMemo={(memo) => setMemos((prev) => ({ ...prev, [current.id]: memo }))}
+        onSaveMemo={() => (currentDecision ? saveMemo(current) : putAside(current))}
         onDecide={(categoryId, remember) => decide(current, categoryId, remember)}
         onSaved={() => {
           // 금액을 나누면 거래가 달라지므로 지나온 목록에서 뺀다. "정한 거래"에서 고칠 수 있다.
@@ -253,15 +271,15 @@ export function ReviewQueue({
         secondary={
           <>
             {previous}
-            <Button variant='ghost' className='ml-auto' onClick={() => pass(current)}>
-              {trail[at] ? '다음' : '건너뛰기'}
+            <Button variant='ghost' className='ml-auto' onClick={() => next(current)}>
+              {trail[at] || hasNewMemo(current) ? '다음' : '건너뛰기'}
               <ChevronRight aria-hidden />
             </Button>
           </>
         }
       />
       {!currentDecision && (
-        <FindOut key={current.id} tx={current} onAside={(note) => putAside(current, note)} />
+        <FindOut key={current.id} tx={current} onAside={() => putAside(current)} />
       )}
       {lastDecision}
     </div>

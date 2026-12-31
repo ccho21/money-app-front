@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { terminalHint } from '@/lib/import/merchant';
 import { formatCents } from '@/lib/money';
 import { loadClues } from '@/server/actions';
@@ -10,11 +9,10 @@ import type { Tx } from '@/server/data';
 
 type Clues = Awaited<ReturnType<typeof loadClues>>;
 
-/** 무슨 거래인지 모를 때 볼 단서. onAside가 있으면 메모와 함께 따로 모아둘 수 있다. */
-export function FindOut({ tx, onAside }: { tx: Tx; onAside?: (note: string) => void }) {
+/** 무슨 거래인지 모를 때 볼 단서. onAside가 있으면 따로 모아둘 수 있다. */
+export function FindOut({ tx, onAside }: { tx: Tx; onAside?: () => void }) {
   const [open, setOpen] = useState(false);
   const [clues, setClues] = useState<Clues | 'failed'>();
-  const [note, setNote] = useState(tx.note ?? '');
   const hint = terminalHint(tx.description);
 
   const toggle = async () => {
@@ -70,22 +68,9 @@ export function FindOut({ tx, onAside }: { tx: Tx; onAside?: (note: string) => v
             모르는 결제라면 카드 뒷면 번호로 카드사에 확인하세요.
           </p>
           {onAside && (
-            <form
-              className='space-y-2'
-              onSubmit={(e) => {
-                e.preventDefault();
-                onAside(note);
-              }}
-            >
-              <Input
-                aria-label='메모'
-                placeholder='메모 (예: 남편에게 물어보기)'
-                maxLength={100}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-              <Button className='w-full'>모르는 거래에 모아두기</Button>
-            </form>
+            <Button className='w-full' onClick={onAside}>
+              모르는 거래에 모아두기
+            </Button>
           )}
         </div>
       )}
