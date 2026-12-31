@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { getCurrentUser } from '@/server/auth';
+import { getSignedInUser } from '@/server/auth';
 import { GoogleButton } from './GoogleButton';
 
 export default async function SigninPage({
@@ -8,7 +8,7 @@ export default async function SigninPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  if (await getCurrentUser()) redirect('/');
+  if (await getSignedInUser()) redirect('/');
   const { error } = await searchParams;
 
   return (

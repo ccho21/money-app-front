@@ -21,6 +21,7 @@ npm run dev
 
 - `src/lib/import`: CSV 읽기(`statement.ts`), 가맹점 이름 정리와 자동 분류(`merchant.ts`)
 - `src/server`: 로그인, DB, 조회(`data.ts`), 저장(`actions.ts`)
+- `src/server/lock.ts`, `src/middleware.ts`: 로그인 확인과 기기별 앱 잠금(Face ID, 지문)
 - `src/app/(app)`: 홈, 한 달 살림, 확인 필요, CSV 올리기, 내역, 설정
 - `drizzle`: DB 마이그레이션. `schema.ts`를 고친 뒤 `npm run db:generate`로 만든다.
 

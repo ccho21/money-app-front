@@ -1,11 +1,13 @@
 import 'server-only';
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { eq } from 'drizzle-orm';
 import { getServerSession, type NextAuthOptions } from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
 import { isAllowedEmail } from './allowlist';
 import { getDb } from './db';
 import { users } from './db/schema';
+import { readLock } from './lock';
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -32,8 +34,8 @@ export const authOptions: NextAuthOptions = {
   },
 };
 
-/** 로그인한 가족 사용자. 없거나 허용 목록에서 빠졌으면 null. */
-export const getCurrentUser = cache(async () => {
+/** 로그인한 가족 사용자. 없거나 허용 목록에서 빠졌으면 null. 앱이 잠겨 있어도 돌려준다. */
+export const getSignedInUser = cache(async () => {
   const session = await getServerSession(authOptions);
   const email = session?.user?.email;
   if (!email || !isAllowedEmail(email)) return null;
@@ -43,4 +45,11 @@ export const getCurrentUser = cache(async () => {
     .from(users)
     .where(eq(users.email, email.trim().toLowerCase()));
   return user ?? null;
+});
+
+/** 지금 앱을 쓸 수 있는 사용자. 로그인했어도 앱이 잠겨 있으면 null. */
+export const getCurrentUser = cache(async () => {
+  const jar = await cookies();
+  const { locked } = await readLock((name) => jar.get(name)?.value);
+  return locked ? null : getSignedInUser();
 });

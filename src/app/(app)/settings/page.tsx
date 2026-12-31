@@ -1,16 +1,22 @@
+import { cookies } from 'next/headers';
 import { getCurrentUser } from '@/server/auth';
 import { listCategories, listRules } from '@/server/data';
+import { readLock } from '@/server/lock';
+import { LockSwitch } from './LockSwitch';
 import { CategoryList, RuleList, SignOutButton } from './SettingsLists';
 
 export default async function SettingsPage() {
-  const [user, categories, rules] = await Promise.all([
+  const jar = await cookies();
+  const [user, { passkey }, categories, rules] = await Promise.all([
     getCurrentUser(),
+    readLock((name) => jar.get(name)?.value),
     listCategories(),
     listRules(),
   ]);
   return (
     <div className='space-y-8'>
       <h1 className='text-lg font-semibold'>설정</h1>
+      <LockSwitch on={passkey !== null} />
       <CategoryList categories={categories} />
       <RuleList rules={rules} />
       <section className='space-y-3'>
