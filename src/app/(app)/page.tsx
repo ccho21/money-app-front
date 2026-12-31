@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { comparison } from '@/lib/compare';
 import { household } from '@/lib/household';
 import { formatCents } from '@/lib/money';
-import { monthLabel, shiftMonth } from '@/lib/month';
+import { monthLabel, monthRange, shiftMonth, shortDate } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
 import { cn } from '@/lib/utils';
 import {
@@ -20,7 +20,7 @@ import {
 
 export default async function HomePage({ searchParams }: { searchParams: Search }) {
   const [latest, accounts] = await Promise.all([latestMonth(), listAccounts()]);
-  const { month, card } = await readScope(searchParams, latest);
+  const { month, range, period, when, card } = await readScope(searchParams, latest);
 
   if (!latest) {
     return (
@@ -36,17 +36,24 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
     );
   }
 
+  // 직접 고른 기간은 지난달과 길이가 달라서 비교하지 않는다. 한 달 살림도 달로만 본다.
   const previous = shiftMonth(month, -1);
+  const lastMonth = monthRange(previous);
   const { through, partial } = comparison(
     month,
     card ? accounts.filter((a) => a.id === card) : accounts
   );
   const [categories, items, now, before, beforeAll] = await Promise.all([
     listCategories(),
-    listItems(month),
-    spendingByCategory({ month, accountId: card }),
-    spendingByCategory({ month: previous, accountId: card, through }),
-    through ? spendingByCategory({ month: previous, accountId: card }) : undefined,
+    range ? [] : listItems(month),
+    spendingByCategory({ period, accountId: card }),
+    range
+      ? []
+      : spendingByCategory({
+          period: { ...lastMonth, ...(through && { to: through }) },
+          accountId: card,
+        }),
+    !range && through ? spendingByCategory({ period: lastMonth, accountId: card }) : undefined,
   ]);
 
   const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
@@ -57,7 +64,7 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
   const comparable = now.length > 0 && before.length > 0 && partial.length === 0;
   const previousName = monthLabel(previous).split(' ')[1];
   const lastDay = Number(through?.slice(8));
-  const period = !through
+  const compared = !through
     ? `${previousName} 전체`
     : `${previousName} ${lastDay > 1 ? '1~' : ''}${lastDay}일`;
   const max = Math.max(1, ...now.map((r) => r.cents));
@@ -79,14 +86,14 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
 
   return (
     <div className='space-y-6'>
-      <ScopeBar path='/' month={month} accounts={accounts} card={card} />
+      <ScopeBar path='/' month={month} range={range} accounts={accounts} card={card} />
 
       <section>
         <p className='text-4xl font-semibold tabular-nums'>{formatCents(total)}</p>
-        {comparable ? (
+        {range ? null : comparable ? (
           <div className='bg-muted mt-3 rounded-lg p-4'>
             <p className='text-sm'>
-              {period} {formatCents(beforeTotal)}
+              {compared} {formatCents(beforeTotal)}
               {change === 0 ? '과 비교하면' : '보다'}
             </p>
             <p className='text-2xl font-semibold'>
@@ -108,19 +115,17 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
             {previousName} 전체 {formatCents(sum(beforeAll ?? before))}
           </p>
         )}
-        {now.length > 0 && partial.length > 0 && (
+        {!range && now.length > 0 && partial.length > 0 && (
           <p className='mt-1 text-sm'>
             {previousName} 거래가 처음부터 있지 않아서 비교하지 않았어요. (
-            {partial
-              .map((c) => `${c.name}: ${Number(c.first.slice(5, 7))}/${Number(c.first.slice(8))}부터`)
-              .join(', ')}
+            {partial.map((c) => `${c.name}: ${shortDate(c.first)}부터`).join(', ')}
             )
           </p>
         )}
       </section>
 
       {/* 카드 하나만 볼 때는 전체 지출이 아니라서 남은 돈을 보여주지 않는다. */}
-      {!card && (
+      {!card && !range && (
         <Link
           href={`/monthly?month=${month}`}
           className='flex items-center justify-between gap-3 rounded-lg border p-4'
@@ -158,14 +163,14 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
       <section>
         <h2 className='mb-1 font-semibold'>카테고리별 지출</h2>
         {comparable && through && (
-          <p className='text-muted-foreground text-sm'>카테고리도 {period}과 비교했어요.</p>
+          <p className='text-muted-foreground text-sm'>카테고리도 {compared}과 비교했어요.</p>
         )}
         {rows.length === 0 && (
-          <p className='text-muted-foreground py-6 text-sm'>이 달에는 거래가 없어요.</p>
+          <p className='text-muted-foreground py-6 text-sm'>이 {range ? '기간' : '달'}에는 거래가 없어요.</p>
         )}
         <ul>
           {rows.map((r) => {
-            const params = new URLSearchParams({ month, category: r.categoryId ?? 'none' });
+            const params = new URLSearchParams({ ...when, category: r.categoryId ?? 'none' });
             if (card) params.set('card', card);
             return (
               <li key={r.categoryId ?? 'none'} className='border-b'>

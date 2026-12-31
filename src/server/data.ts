@@ -20,23 +20,19 @@ import {
 } from 'drizzle-orm';
 import { isManualCategory, isMixedMerchant } from '@/lib/import/merchant';
 import { parseCents } from '@/lib/money';
-import { monthRange } from '@/lib/month';
+import type { Period } from '@/lib/month';
 import { getDb } from './db';
 import { accounts, categories, merchantRules, monthlyItems, transactions } from './db/schema';
 
 export interface Scope {
-  month: string;
+  period?: Period; // 없으면 모든 날짜
   accountId?: string;
 }
 
-const inMonth = (month: string): SQL[] => {
-  const { from, before } = monthRange(month);
-  return [gte(transactions.date, from), lt(transactions.date, before)];
-};
-
-// month가 없으면 모든 달
-const inScope = ({ month, accountId }: Partial<Scope>): SQL[] => [
-  ...(month ? inMonth(month) : []),
+const inScope = ({ period, accountId }: Scope): SQL[] => [
+  ...(period
+    ? [gte(transactions.date, period.from), lte(transactions.date, period.to)]
+    : []),
   ...(accountId ? [eq(transactions.accountId, accountId)] : []),
 ];
 
@@ -109,8 +105,8 @@ export const listCategories = () =>
 
 export type Category = Awaited<ReturnType<typeof listCategories>>[number];
 
-/** 카테고리별 합계. categoryId가 null이면 "확인 필요". through가 있으면 그 날짜까지만 더한다. */
-export async function spendingByCategory(scope: Scope & { through?: string }) {
+/** 카테고리별 합계. categoryId가 null이면 "확인 필요". */
+export async function spendingByCategory(scope: Scope) {
   const rows = await getDb()
     .select({
       categoryId: transactions.categoryId,
@@ -118,13 +114,7 @@ export async function spendingByCategory(scope: Scope & { through?: string }) {
       count: sql<string>`count(*)`,
     })
     .from(transactions)
-    .where(
-      and(
-        ...inScope(scope),
-        eq(transactions.excluded, false),
-        scope.through ? lte(transactions.date, scope.through) : undefined
-      )
-    )
+    .where(and(...inScope(scope), eq(transactions.excluded, false)))
     .groupBy(transactions.categoryId);
   return rows.map((r) => ({
     categoryId: r.categoryId,
@@ -169,7 +159,7 @@ const withMixed = <T extends { description: string }>(t: T) => ({
 export type Tx = Awaited<ReturnType<typeof listTransactions>>[number];
 
 export async function listTransactions(
-  scope: Partial<Scope> & { categoryId?: string; q?: string }
+  scope: Scope & { categoryId?: string; q?: string }
 ) {
   const where = inScope(scope);
   if (scope.categoryId === 'none') where.push(needsReview!);

@@ -5,7 +5,7 @@ import { TransactionList } from '@/components/TransactionList';
 import { Button } from '@/components/ui/button';
 import { household, percent } from '@/lib/household';
 import { formatCents } from '@/lib/money';
-import { monthLabel } from '@/lib/month';
+import { monthLabel, monthRange } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
 import { cn } from '@/lib/utils';
 import {
@@ -27,7 +27,7 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
     listCategories(),
     listItems(month),
     listItemsToCopy(month),
-    listTransactions({ month }),
+    listTransactions({ period: monthRange(month) }),
   ]);
 
   const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
@@ -53,7 +53,7 @@ export default async function MonthlyPage({ searchParams }: { searchParams: Sear
             홈으로
           </Link>
         </Button>
-        <ScopeBar path='/monthly' month={month} accounts={[]} />
+        <ScopeBar path='/monthly' month={month} monthOnly accounts={[]} />
 
         <section>
           <h2 className='font-semibold'>

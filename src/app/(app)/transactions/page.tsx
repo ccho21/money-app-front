@@ -5,12 +5,12 @@ import { TransactionList } from '@/components/TransactionList';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatCents } from '@/lib/money';
-import { monthLabel } from '@/lib/month';
+import { monthLabel, periodLabel } from '@/lib/month';
 import { readScope, type Search } from '@/lib/scope';
 import { latestMonth, listAccounts, listCategories, listTransactions } from '@/server/data';
 
 export default async function TransactionsPage({ searchParams }: { searchParams: Search }) {
-  const { month, card, category, q, everyMonth } = await readScope(
+  const { month, range, period, when, card, category, q, everyMonth } = await readScope(
     searchParams,
     await latestMonth()
   );
@@ -18,7 +18,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     listAccounts(),
     listCategories(),
     listTransactions({
-      month: everyMonth ? undefined : month,
+      period: everyMonth ? undefined : period,
       accountId: card,
       categoryId: category,
       q,
@@ -27,9 +27,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const total = items.reduce((n, t) => n + (t.excluded ? 0 : t.cents), 0);
   const categoryName =
     category === 'none' ? '확인 필요' : categories.find((c) => c.id === category)?.name;
-  // 검색 결과를 이 달에서만 볼지, 모든 달에서 볼지 바꾸는 주소
+  // 검색 결과를 이 달(기간)에서만 볼지, 모든 달에서 볼지 바꾸는 주소
   const otherRange = new URLSearchParams({
-    month,
+    ...when,
     ...(card && { card }),
     ...(category && { category }),
     ...(q && { q }),
@@ -38,10 +38,10 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
 
   return (
     <div className='space-y-4'>
-      {/* 홈에서 카테고리를 눌러 들어온 화면. 보던 달과 카드 그대로 돌아간다. */}
+      {/* 홈에서 카테고리를 눌러 들어온 화면. 보던 날짜와 카드 그대로 돌아간다. */}
       {category && (
         <Button asChild variant='ghost' className='-ml-3 mb-1'>
-          <Link href={`/?${new URLSearchParams({ month, ...(card && { card }) })}`}>
+          <Link href={`/?${new URLSearchParams({ ...when, ...(card && { card }) })}`}>
             <ChevronLeft aria-hidden />
             홈으로
           </Link>
@@ -50,6 +50,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       <ScopeBar
         path='/transactions'
         month={month}
+        range={range}
         everyMonth={everyMonth}
         accounts={accounts}
         card={card}
@@ -68,7 +69,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       )}
 
       <form className='flex flex-wrap gap-2'>
-        <input type='hidden' name='month' value={month} />
+        {Object.entries(when).map(([name, value]) => (
+          <input key={name} type='hidden' name={name} value={value} />
+        ))}
         {everyMonth && <input type='hidden' name='all' value='1' />}
         {card && <input type='hidden' name='card' value={card} />}
         <Input
@@ -76,7 +79,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
           name='q'
           type='search'
           defaultValue={q}
-          placeholder={`${everyMonth ? '모든 달' : '이 달'}에서 가게 이름, 금액, 메모`}
+          placeholder={`${everyMonth ? '모든 달' : range ? '이 기간' : '이 달'}에서 가게 이름, 금액, 메모`}
           aria-label='거래 검색'
           className='basis-full'
         />
@@ -106,7 +109,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
       {q && (
         <Button asChild variant='outline' className='w-full'>
           <Link href={`/transactions?${otherRange}`}>
-            {everyMonth ? `${monthLabel(month)}에서만 찾기` : '모든 달에서 찾기'}
+            {everyMonth ? `${range ? periodLabel(range) : monthLabel(month)}에서만 찾기` : '모든 달에서 찾기'}
           </Link>
         </Button>
       )}

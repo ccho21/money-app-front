@@ -6,10 +6,17 @@ import {
   terminalHint,
   webSearchUrl,
 } from '@/lib/import/merchant';
-import { comparison } from '@/lib/compare';
+import { comparison, missing } from '@/lib/compare';
 import { household, percent } from '@/lib/household';
 import { formatCents, parseCents } from '@/lib/money';
-import { currentMonth, isMonth, monthRange, shiftMonth, weekday } from '@/lib/month';
+import {
+  currentMonth,
+  isMonth,
+  monthRange,
+  periodLabel,
+  shiftMonth,
+  weekday,
+} from '@/lib/month';
 import { readScope } from '@/lib/scope';
 import { isAllowedEmail } from '@/server/allowlist';
 
@@ -70,8 +77,15 @@ describe('months', () => {
   it('crosses years', () => {
     expect(shiftMonth('2026-12', 1)).toBe('2027-01');
     expect(shiftMonth('2027-01', -1)).toBe('2026-12');
-    expect(monthRange('2026-12')).toEqual({ from: '2026-12-01', before: '2027-01-01' });
+    expect(monthRange('2026-12')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(monthRange('2028-02').to).toBe('2028-02-29');
     expect(isMonth('2026-13')).toBe(false);
+  });
+
+  it('names a period, with the second year only when it changes', () => {
+    expect(periodLabel({ from: '2026-11-15', to: '2026-12-04' })).toBe('2026년 11/15 ~ 12/4');
+    expect(periodLabel({ from: '2025-12-30', to: '2026-01-05' })).toBe('2025년 12/30 ~ 2026년 1/5');
+    expect(periodLabel({ from: '2026-12-05', to: '2026-12-05' })).toBe('2026년 12/5');
   });
 
   it('names the weekday without shifting the date', () => {
@@ -112,6 +126,41 @@ describe('what to show', () => {
     expect((await scope()).month).toBe('2026-12');
   });
 
+  it('opens the dates picked in the address, then the ones last seen', async () => {
+    seen = '2026-10';
+    const range = { from: '2026-11-15', to: '2026-12-14' };
+    expect(await scope(range)).toMatchObject({ range, period: range, when: range, month: '2026-12' });
+    seen = '2026-11-15~2026-12-14';
+    expect(await scope()).toMatchObject({ range, period: range });
+    // 달을 고르면 기억해 둔 기간보다 먼저다.
+    expect(await scope({ month: '2026-10' })).toMatchObject({
+      range: undefined,
+      month: '2026-10',
+      when: { month: '2026-10' },
+      period: { from: '2026-10-01', to: '2026-10-31' },
+    });
+  });
+
+  it('puts swapped dates in order, and reads a whole month as that month', async () => {
+    seen = undefined;
+    expect((await scope({ from: '2026-12-14', to: '2026-11-15' })).range).toEqual({
+      from: '2026-11-15',
+      to: '2026-12-14',
+    });
+    const whole = await scope({ from: '2026-11-01', to: '2026-11-30' });
+    expect(whole).toMatchObject({ month: '2026-11', range: undefined });
+  });
+
+  it('ignores dates that do not exist', async () => {
+    seen = '2026-02-31~2026-03-05';
+    expect(await scope()).toMatchObject({ month: '2026-12', range: undefined });
+    seen = undefined;
+    for (const from of ['2026-02-31', '', '1; drop', '0000-01-01']) {
+      expect((await scope({ from, to: '2026-12-14' })).range).toBeUndefined();
+    }
+    expect((await scope({ from: '2026-12-01', month: '2026-10' })).month).toBe('2026-10');
+  });
+
   it('looks at every month only while searching', async () => {
     expect((await scope({ all: '1' })).everyMonth).toBe(false);
     expect((await scope({ all: '1', q: '생일' })).everyMonth).toBe(true);
@@ -142,6 +191,29 @@ describe('comparing with the month before', () => {
     expect(names('2026-08')).toEqual([]);
     expect(names('2026-11')).toEqual([]);
     expect(comparison('2026-11', [card(null, null)])).toEqual({ through: undefined, partial: [] });
+  });
+});
+
+describe('picked dates without all their charges', () => {
+  const cards = [
+    { name: 'A', first: '2021-09-22', last: '2026-12-23' },
+    { name: 'B', first: '2026-09-27', last: '2026-12-29' },
+  ];
+
+  it('names cards that start later, and the last day there is', () => {
+    expect(missing({ from: '2026-09-01', to: '2026-12-31' }, cards)).toEqual({
+      partial: [{ name: 'B', first: '2026-09-27' }],
+      through: '2026-12-29',
+    });
+    expect(missing({ from: '2026-09-27', to: '2026-12-29' }, cards)).toEqual({
+      partial: [],
+      through: undefined,
+    });
+    const none = [{ name: 'C', first: null, last: null }];
+    expect(missing({ from: '2026-09-01', to: '2026-12-31' }, none)).toEqual({
+      partial: [],
+      through: undefined,
+    });
   });
 });
 

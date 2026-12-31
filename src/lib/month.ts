@@ -1,4 +1,10 @@
-export const MONTH_COOKIE = 'month'; // 마지막으로 보던 달
+export const MONTH_COOKIE = 'month'; // 마지막으로 보던 달("2026-12")이나 기간("2026-11-15~2026-12-14")
+
+/** 시작일과 끝일. 두 날짜를 모두 포함한다. */
+export interface Period {
+  from: string;
+  to: string;
+}
 
 /** 달은 항상 "YYYY-MM" 문자열로 다룬다. */
 export function isMonth(value: unknown): value is string {
@@ -11,13 +17,30 @@ export function shiftMonth(month: string, by: number): string {
   return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
 }
 
-export function monthRange(month: string): { from: string; before: string } {
-  return { from: `${month}-01`, before: `${shiftMonth(month, 1)}-01` };
+export function daysIn(month: string): number {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+export function monthRange(month: string): Period {
+  return { from: `${month}-01`, to: `${month}-${daysIn(month)}` };
 }
 
 export function monthLabel(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return `${y}년 ${m}월`;
+}
+
+/** "2026-12-05" → "12/5" */
+export const shortDate = (date: string) =>
+  `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+
+/** "2026년 11/15 ~ 12/14". 해가 바뀌면 끝일에도 연도를 붙인다. */
+export function periodLabel({ from, to }: Period): string {
+  const year = (date: string) => `${date.slice(0, 4)}년 `;
+  const start = year(from) + shortDate(from);
+  if (from === to) return start;
+  return `${start} ~ ${year(from) === year(to) ? '' : year(to)}${shortDate(to)}`;
 }
 
 /** "2026-12-29" → "화". 시간대가 섞이지 않게 UTC로만 계산한다. */
