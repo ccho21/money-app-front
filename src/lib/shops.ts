@@ -91,13 +91,30 @@ export function planJoin(join: Join, names: BankName[], joins: Join[], rules: Ru
   };
 }
 
-/** 고른 단어(번호)와 합칠 가게로 저장할 값을 만든다. 가게만 골랐으면 이름의 단어를 모두 쓴다. */
+/**
+ * 목록에서 가게를 고르면 켜 둘, 두 이름에 함께 있는 단어(번호). 새 지점도 저절로 합쳐지게 한다.
+ * 한쪽 이름의 첫 단어일 때만 고른다. COFFEE나 DRUG MART처럼 뒤에 붙는 말은 다른 가게도 쓴다.
+ */
+export function sharedWords(description: string, shop: string): number[] {
+  const known = (key: string) => shopWords(key).filter((w) => !COMMON.has(w));
+  const words = shopWords(merchantKey(description));
+  const theirs = known(shop);
+  const shared = words.filter((w) => theirs.includes(w));
+  const leads = [known(merchantKey(description))[0], theirs[0]].some((w) => shared.includes(w));
+  return leads && shared.some((w) => w.length > 2) ? shared.map((w) => words.indexOf(w)) : [];
+}
+
+/**
+ * 고른 단어(번호)와 합칠 가게로 저장할 값을 만든다. 가게만 골랐으면 이름의 단어를 모두 쓴다.
+ * 고른 가게의 이름에도 있는 단어면 그 단어가 새 이름이다: IKEA NORTH YORK + IKEA DOWNTOWN → IKEA
+ */
 export function readJoin(description: string, picked: number[], target?: string): Join | null {
   const words = shopWords(merchantKey(description));
   const chosen = words.filter((_, i) => picked.includes(i));
   const used = chosen.length || !target ? chosen : words;
   if (used.length === 0) return null;
-  return { words: used.toSorted().join(' '), name: target ?? used.join(' ') };
+  const covered = !target || used.every((w) => shopWords(target).includes(w));
+  return { words: used.toSorted().join(' '), name: covered ? used.join(' ') : target };
 }
 
 /** 이 거래의 단어마다, 그 단어로 합치면 함께 묶일 다른 거래 수 */

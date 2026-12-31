@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { BackButton } from '@/components/BackButton';
 import { TransactionList } from '@/components/TransactionList';
-import { tellsShop } from '@/lib/shops';
+import { sharedWords, tellsShop } from '@/lib/shops';
 import { formatCents } from '@/lib/money';
 import { isUuid, type Search } from '@/lib/scope';
 import { cn } from '@/lib/utils';
@@ -95,9 +95,12 @@ export default async function JoinShopsPage({
       <section className='space-y-2'>
         <h2 className='text-sm'>또는 이 가게와</h2>
         <ShopPicker
-          shops={shops.filter((s) => s.name !== tx.merchantKey)}
+          shops={shops
+            .filter((s) => s.name !== tx.merchantKey)
+            .map((s) => ({ ...s, shared: sharedWords(tx.description, s.name).join('.') }))}
           value={to}
-          path={address(picked)}
+          picked={picked.join('.')}
+          path={`/transactions/${id}/shop`}
         />
       </section>
 

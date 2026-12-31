@@ -7,14 +7,16 @@ import { Button } from '@/components/ui/button';
 import { useAction } from '@/components/useAction';
 import { joinShops, splitShops } from '@/server/actions';
 
-/** 단어가 겹치지 않는 가게(H MART와 HMART)를 직접 골라 합친다. */
+/** 합칠 가게를 직접 고른다. 겹치는 단어(shared)가 있으면 함께 켜고, 없으면(H MART와 HMART) 고른 단어를 그대로 둔다. */
 export function ShopPicker({
   shops,
   value,
+  picked,
   path,
 }: {
-  shops: { id: string; name: string; count: number }[];
+  shops: { id: string; name: string; count: number; shared: string }[];
   value?: string;
+  picked: string;
   path: string;
 }) {
   const router = useRouter();
@@ -23,11 +25,13 @@ export function ShopPicker({
       aria-label='합칠 가게'
       value={value ?? ''}
       onChange={(e) => {
-        const [address, query] = path.split('?');
-        const next = new URLSearchParams(query);
-        if (e.target.value) next.set('to', e.target.value);
-        else next.delete('to');
-        router.replace(`${address}?${next}`, { scroll: false });
+        const to = e.target.value;
+        const shared = (id?: string) => shops.find((s) => s.id === id)?.shared ?? '';
+        const byHand = picked === shared(value) ? '' : picked; // 앞서 저절로 켠 단어는 두지 않는다
+        const w = shared(to) || byHand;
+        router.replace(`${path}?${new URLSearchParams({ ...(w && { w }), ...(to && { to }) })}`, {
+          scroll: false,
+        });
       }}
       className='border-input bg-background h-11 w-full min-w-0 rounded-md border px-3'
     >

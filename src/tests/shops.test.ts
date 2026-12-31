@@ -1,5 +1,12 @@
 import { merchantKey } from '@/lib/import/merchant';
-import { joinableWords, planJoin, readJoin, shopName, shopOf } from '@/lib/shops';
+import {
+  joinableWords,
+  planJoin,
+  readJoin,
+  sharedWords,
+  shopName,
+  shopOf,
+} from '@/lib/shops';
 
 const names = [
   { description: 'IKEA NORTH YORK NORTH YORK ON', count: 5 },
@@ -58,6 +65,22 @@ describe('joined shops', () => {
     expect(readJoin('HMART - FINCH', [], 'H MART')?.words).toBe('FINCH HMART');
     expect(readJoin('HMART - FINCH', [])).toBeNull();
     expect(readJoin('HMART - FINCH', [9])).toBeNull();
+  });
+
+  it('turns on the words both names have when a shop is picked from the list', () => {
+    const ny = names[0].description;
+    expect(sharedWords(ny, 'IKEA TORONTO DOWNTOWN')).toEqual([0]);
+    expect(readJoin(ny, [0], 'IKEA TORONTO DOWNTOWN')).toEqual(ikea);
+    expect(sharedWords('H MART EXPRESS', 'H MART')).toEqual([0, 1]);
+    expect(sharedWords('WWW COSTCO CA OTTAWA', 'COSTCO WHOLESALE W')).toEqual([1]);
+  });
+
+  it('leaves words alone that many shops use, and cities', () => {
+    expect(sharedWords('HMART - FINCH', 'H MART')).toEqual([]);
+    expect(sharedWords('MAPLE COFFEE SHOP', 'CEDAR COFFEE')).toEqual([]);
+    expect(sharedWords('MAIN DRUG MART', 'CORNER DRUG MART')).toEqual([]);
+    expect(sharedWords('SP LAMPS', 'SP TOYS')).toEqual([]);
+    expect(sharedWords('TORONTO EYE CARE', 'TORONTO PARKING')).toEqual([]);
   });
 
   it('keeps an automatic category only when the shops agree', () => {
