@@ -96,22 +96,22 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
         {range ? null : comparable ? (
           <div className='bg-muted mt-3 rounded-lg p-4'>
             <p className='text-sm'>
-              {compared} {formatCents(beforeTotal)}
-              {change === 0 ? '과 비교하면' : '보다'}
+              {compared} {formatCents(beforeTotal)}와 비교
             </p>
             <p className='text-2xl font-semibold'>
-              {change === 0 ? '똑같이 썼어요' : <Change cents={change} suffix=' 썼어요' />}
+              <Change cents={change}>
+                {beforeTotal > 0 && change !== 0 && (
+                  <span className='text-base'>
+                    ({Math.round((Math.abs(change) / beforeTotal) * 100)}%)
+                  </span>
+                )}
+              </Change>
             </p>
-            <p className='text-muted-foreground text-sm'>
-              {[
-                beforeTotal > 0 &&
-                  change !== 0 &&
-                  `${Math.round((Math.abs(change) / beforeTotal) * 100)}% ${change > 0 ? '늘었어요' : '줄었어요'}`,
-                beforeAll && `${previousName} 전체는 ${formatCents(sum(beforeAll))}`,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
+            {beforeAll && (
+              <p className='text-muted-foreground text-sm'>
+                {previousName} 전체 {formatCents(sum(beforeAll))}
+              </p>
+            )}
           </div>
         ) : (
           <p className='text-muted-foreground mt-1 text-sm'>
@@ -209,18 +209,12 @@ export default async function HomePage({ searchParams }: { searchParams: Search 
                       {total > 0 && r.cents > 0 && `${Math.round((r.cents / total) * 100)}% · `}
                       {r.count}건
                       {r.categoryId &&
-                        r.previous !== 0 &&
+                        (comparable || r.previous !== 0) &&
                         ` · ${previousName} ${formatCents(r.previous)}`}
                     </span>
                     {comparable && r.categoryId && (
                       <span className='font-medium'>
-                        {r.previous === 0 ? (
-                          `${previousName}엔 없었어요`
-                        ) : r.cents === r.previous ? (
-                          '똑같아요'
-                        ) : (
-                          <Change cents={r.cents - r.previous} />
-                        )}
+                        <Change cents={r.cents - r.previous} />
                       </span>
                     )}
                   </span>
